@@ -41,6 +41,10 @@ final class Game {
     private var ps: [P] = []
     private var ribbon: [[V3]] = [[], []]
     private var rng = RNG(5)
+    private struct Spark { var p: V3, v: V3, life: Float, max: Float }
+    private var sparks: [Spark] = []
+    /// 0 = draußen, 1 = in der Eishöhle
+    private(set) var cave: Float = 0
     private var trail: [[(p: V3, side: V3, on: Bool, glow: Float)]] = [[], [], [], []]
 
     init(track: Int = 0) {
@@ -81,7 +85,7 @@ final class Game {
             r.reset(); r.meter = 0.6
             r.pos.x += [-4, 3.6, -7.5][i]; r.pos.y = course.terrain(r.pos.x, r.d); r.prevPos = r.pos
         }
-        clock = 0; finishTimes = [:]; ps = []; ribbon = [[], []]; trail = [[], [], [], []]; camInit = false; popupT = 9; bannerT = 9; newRecord = false; acc = 0
+        clock = 0; finishTimes = [:]; ps = []; sparks = []; cave = 0; ribbon = [[], []]; trail = [[], [], [], []]; camInit = false; popupT = 9; bannerT = 9; newRecord = false; acc = 0
     }
     func start() { setup(); phase = .countdown; count = 3.2 }
     func toTitle() { setup(); phase = .title }
@@ -158,6 +162,7 @@ final class Game {
         switch e {
         case .trick(let n, let p): popup = n; popupPts = p; popupT = 0
         case .land(let i): shake = min(0.5, i * 0.03); burst(player.pos, Int(10 + i * 4), 5, V3(1, 1, 1))
+        case .railOn: spray(player, 70)
         case .bigAir: if player.tti > 2.6 { fireworks() }
         case .perfect: say(tr("PERFEKTE LANDUNG!", "PERFECT LANDING!")); fireworks(near: true)
         case .crash: shake = 0.6; burst(player.pos, 90, 7, V3(1, 1, 1)); say(tr("STURZ!", "CRASH!"))
@@ -184,7 +189,23 @@ final class Game {
     private func emit(_ p: V3, _ v: V3, _ l: Float, _ s: Float, _ c: V4, _ g: Float) {
         if ps.count < 3500 { ps.append(P(p: p, v: v, life: l, max: l, size: s, c: c, grav: g)) }
     }
+    /// Funken unter dem Board auf der Schiene
+    private func spray(_ r: Rider, _ n: Int) {
+        let f = safeNorm(r.vel, yawDir(r.heading)), side = safeNorm(simd_cross(f, UP), V3(1, 0, 0))
+        for _ in 0..<n where sparks.count < 1100 {
+            let s: Float = rng.next() < 0.5 ? -1 : 1, l = rng.range(0.25, 0.85)
+            let v = r.vel * rng.range(0.25, 0.75) + side * s * rng.range(0.6, 5.5) + UP * rng.range(0.4, 5) + rng.dir() * 1.2
+            sparks.append(Spark(p: r.pos + f * rng.range(-0.45, 0.35) + side * s * 0.06, v: v, life: l, max: l))
+        }
+    }
     private func effects(_ dt: Float) {
+        cave += ((course.inCave(player.pos) ? 1 : 0) - cave) * damp(5, dt)
+        for i in sparks.indices {
+            var k = sparks[i]; k.life -= dt; k.v.y -= 13 * dt; k.v *= 1 - 0.7 * dt; k.p += k.v * dt
+            if k.v.y < 0 { let h = course.terrain(k.p.x, -k.p.z) + 0.02; if k.p.y < h { k.p.y = h; k.v.y *= -0.42; k.v.x *= 0.7; k.v.z *= 0.8 } }
+            sparks[i] = k
+        }
+        sparks.removeAll { $0.life <= 0 }
         for (k, r) in riders.enumerated() where simd_length(r.pos - player.pos) < 160 {
             let f = safeNorm(r.vel, yawDir(r.heading)), side = simd_normalize(simd_cross(f, r.normal))
             if r.mode == .ground && r.speed > 5 {
@@ -194,13 +215,16 @@ final class Game {
                     n -= 1
                     let out: Float = r.steerS > 0 ? -1 : 1
                     let v = r.vel * rng.range(0.35, 0.7) + side * out * carve * rng.range(1, 6) + r.normal * rng.range(0.5, 1.5 + carve * 3.5)
-                    emit(r.pos - r.vel * (rng.next() * dt) + f * rng.range(-0.7, 0.3) + side * out * 0.12, v, rng.range(0.3, 0.95), rng.range(0.05, 0.13 + carve * 0.22) * (1 - 0.6 * r.ice), V4(1 - 0.45 * r.ice, 1 - 0.1 * r.ice, 1, 0.42), 6)
+                    emit(r.pos - r.vel * (rng.next() * dt) + f * rng.range(-0.7, 0.3) + side * out * 0.12, v, rng.range(0.3, 0.95), rng.range(0.05, 0.13 + carve * 0.22) * (1 - 0.6 * r.ice), V4(V3(1 - 0.45 * r.ice, 1 - 0.1 * r.ice, 1) * (1 - 0.5 * cave), 0.42), 6)
                 }
             }
             if r.boosting && r.mode != .air {
                 for _ in 0..<5 { emit(r.pos - r.vel * (rng.next() * dt) - f * 0.8 + rng.dir() * 0.15 + UP * 0.12, r.vel * 0.6 + rng.dir(), 0.3, rng.range(0.05, 0.14), r.avalanche ? V4(1, 0.35, 0.05, -0.7) : V4(0.1, 0.65, 1, -0.7), 0) }
             }
-            if r.mode == .rail { for _ in 0..<4 { emit(r.pos - r.vel * (rng.next() * dt), r.vel * 0.55 + rng.dir() * 3 + UP * 2, rng.range(0.15, 0.5), 0.028, V4(1, 0.6, 0.15, -1), 12) } }
+            if r.mode == .rail {
+                spray(r, Int((k == 0 ? 720 : 220) * dt + rng.next()))
+                emit(r.pos + UP * 0.05, r.vel, 0.06, rng.range(0.35, 0.6), V4(1, 0.5, 0.12, -0.32), 0)
+            }
             if r.mode == .air && r.uber > 0 { for _ in 0..<2 { emit(r.pos + UP * 0.9 + rng.dir() * 0.7 - r.vel * 0.02, r.vel * 0.45, 0.45, rng.range(0.025, 0.06), V4(1, 0.4, 0.05, -0.7), 1) } }
             if r.mode == .crash && r.crashT < 1.2 { emit(r.pos, r.vel * 0.5 + rng.dir() * 3 + UP, 0.7, 0.3, V4(1, 1, 1, 0.4), 5) }
             // Spur im Schnee
@@ -244,7 +268,14 @@ final class Game {
         }
         let rel = camPos + r.vel * dt
         camPos = rel + (goal - rel) * damp(phase == .title ? 3 : 10, dt)
-        camPos.y = max(camPos.y, course.ground(camPos.x, -camPos.z, camPos.y + 3).h + 0.9)
+        let cd = -camPos.z
+        if course.nearCave(cd, 0) && abs(camPos.x - course.center(cd)) < course.caveR(cd) + Course.caveWall {
+            if course.onRoof(camPos.x, cd, p.y + 1) { camPos.y = max(camPos.y, course.roofY(camPos.x, cd) + 0.9) }
+            else {
+                let c = course.center(cd), w = course.caveR(cd) - 2.2; camPos.x = clamp(camPos.x, c - w, c + w)
+                camPos.y = max(min(camPos.y, course.ceiling(camPos.x, cd) - 0.8), course.terrain(camPos.x, cd) + 0.9)
+            }
+        } else { camPos.y = max(camPos.y, course.ground(camPos.x, cd, camPos.y + 3).h + 0.9) }
         shake *= exp(-6 * dt)
         cam.eye = camPos + V3(sin(time * 71), cos(time * 83), 0) * shake * 0.25
         cam.target = p + UP * 1.25 + (phase == .title ? V3() : (camDir * 3.5 + UP * (slope * 3.0)) * (1 - orbit))
@@ -270,8 +301,19 @@ final class Game {
         for _ in 0..<800 {
             let b: Float = 36, q = V3(g.next() * b + time * 0.8, g.next() * b - time * 1.5, g.next() * b) - cam.eye
             let w = V3(q.x - floor(q.x / b) * b, q.y - floor(q.y / b) * b, q.z - floor(q.z / b) * b) - b / 2
-            f.parts.append(Part(ps: V4(cam.eye + w, 0.022), c: V4(1, 1, 1, 0.75 * smooth(18, 11, simd_length(w)) * smooth(1, 3, simd_length(w)))))
+            f.parts.append(Part(ps: V4(cam.eye + w, 0.022), c: V4(1, 1, 1, 0.75 * (1 - cave) * smooth(18, 11, simd_length(w)) * smooth(1, 3, simd_length(w)))))
         }
+        for k in sparks {      // Funken als glühende Striche
+            let q = k.life / k.max, tail = k.p - k.v * 0.022, w = safeNorm(simd_cross(k.v, cam.eye - k.p), UP) * (0.010 + 0.010 * q)
+            let c = V4(1, lerp(0.16, 0.68, q), lerp(0.01, 0.22, q), -min(1, q * 1.8)), e = V4(c.x, c.y * 0.6, c.z * 0.4, c.w * 0.15)
+            let a = Part(ps: V4(k.p - w, -1), c: c), b = Part(ps: V4(k.p + w, 1), c: c), g = Part(ps: V4(tail - w * 0.4, -1), c: e), h = Part(ps: V4(tail + w * 0.4, 1), c: e)
+            f.trails += [a, b, g, b, h, g]
+        }
+        // Rauch aus den Kaminen
+        for c in world.chimneys where abs(c.z - cam.eye.z) < 170 { for i in 0..<9 {
+            let t = (time * 0.16 + Float(i) / 9 + c.x * 0.37).truncatingRemainder(dividingBy: 1), u = t < 0 ? t + 1 : t
+            f.parts.append(Part(ps: V4(c + V3(u * u * 2.6 + sin(u * 5 + c.z) * 0.25, u * 5.5, sin(u * 4 + c.x) * 0.3), 0.35 + u * 1.5), c: V4(0.80, 0.82, 0.88, 0.30 * (1 - u) * min(1, u * 7))))
+        } }
         for t in trail where t.count > 1 { for i in 1..<t.count where t[i].on && t[i - 1].on {
             let a = t[i - 1], b = t[i], k = min(1, Float(i) / 40), c = b.glow > 0 ? V4(1, 0.42, 0.06, -0.75 * k * k) : V4(0.75, 0.85, 1.0, 0.5 * k)
             let v = [Part(ps: V4(a.p - a.side, -1), c: c), Part(ps: V4(a.p + a.side, 1), c: c), Part(ps: V4(b.p - b.side, -1), c: c), Part(ps: V4(b.p + b.side, 1), c: c)]

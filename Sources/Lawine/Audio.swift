@@ -6,7 +6,7 @@ final class Audio {
     struct Voice { var on = false, t: Float = 0, dur: Float = 0, f0: Float = 0, f1: Float = 0, noise: Float = 0, amp: Float = 0, ph: Float = 0 }
     struct S { var wind: Float = 0, carve: Float = 0, grind: Float = 0, boost: Float = 0; var w: Float = 0, c: Float = 0, g: Float = 0, b: Float = 0
         var l1: Float = 0, l2: Float = 0, l3: Float = 0, ph: Float = 0, seed: UInt32 = 1 }
-    private let engine = AVAudioEngine(), player = AVAudioPlayerNode(), eq = AVAudioUnitEQ(numberOfBands: 1)
+    private let engine = AVAudioEngine(), player = AVAudioPlayerNode(), eq = AVAudioUnitEQ(numberOfBands: 1), fx = AVAudioMixerNode(), hall = AVAudioUnitReverb()
     private let s = UnsafeMutablePointer<S>.allocate(capacity: 1), v = UnsafeMutablePointer<Voice>.allocate(capacity: 12)
     private var next = 0, files: [URL] = [], track = 0, cut: Float = 20000
     private var menuFile: URL?, inMenu = true, token = 0, running = false
@@ -88,8 +88,10 @@ final class Audio {
             guard let f = try? AVAudioFile(forReading: u), f.processingFormat == shotFormat, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { print("Klang nicht lesbar:", u.lastPathComponent); continue }
             shots[u.deletingPathExtension().lastPathComponent] = b
         }
-        func node() -> AVAudioPlayerNode { let n = AVAudioPlayerNode(); engine.attach(n); engine.connect(n, to: engine.mainMixerNode, format: shotFormat); return n }
-        for n in ["carve", "glide", "wind", "grind", "boost", "crowd"] where shots[n] != nil { loops[n] = node() }
+        engine.attach(fx); engine.attach(hall); hall.loadFactoryPreset(.cathedral); hall.wetDryMix = 0
+        engine.connect(fx, to: hall, format: shotFormat); engine.connect(hall, to: engine.mainMixerNode, format: shotFormat)
+        func node() -> AVAudioPlayerNode { let n = AVAudioPlayerNode(); engine.attach(n); engine.connect(n, to: fx, format: shotFormat); return n }
+        for n in ["carve", "glide", "ice", "wind", "grind", "boost", "crowd"] where shots[n] != nil { loops[n] = node() }
         if !shots.isEmpty { pool = (0..<8).map { _ in node() } }
         do { try engine.start() } catch { print("Audio nicht verfügbar:", error); return }
         running = true
@@ -140,13 +142,18 @@ final class Audio {
         }
     }
     func update(_ g: Game) {
+        hall.wetDryMix += (38 * g.cave - hall.wetDryMix) * 0.15
         let r = g.player, live = g.phase == .race || g.phase == .finished || g.phase == .title
         let q: Float = g.phase == .title ? 0.25 : 1
         let wind = live ? q * smooth(3, 50, r.speed) : 0, glide = live && r.mode == .ground ? q * smooth(2, 25, r.speed) : 0
         let carve = glide * smooth(0.2, 0.9, abs(r.steerS)), grind: Float = live && r.mode == .rail ? q : 0, boost: Float = live && r.boosting ? q : 0
         func ramp(_ n: String, _ v: Float, _ rate: Float = 0.18) -> Bool { guard let p = loops[n] else { return false }; p.volume += (v - p.volume) * rate; return true }
         s.pointee.wind = ramp("wind", wind * (r.mode == .air ? 0.75 : 0.5)) ? 0 : wind
-        s.pointee.carve = ramp("glide", glide * 0.4 * (1 - 0.8 * r.ice)) && ramp("carve", max(carve * 0.6, glide * r.ice * 0.3)) ? 0 : glide * (0.25 + abs(r.steerS) * 0.8)
+        s.pointee.carve = ramp("glide", glide * 0.4 * (1 - 0.85 * r.ice)) && ramp("carve", carve * 0.6 * (1 - 0.7 * r.ice)) ? 0 : glide * (0.25 + abs(r.steerS) * 0.8)
+        // Eis: Kante kratzt, beim Lenken deutlich härter, dazu unregelmäßiges Knirschen
+        let grit = 0.75 + 0.25 * sin(g.time * 23) * sin(g.time * 9.1 + 1)
+        let scrape = glide * r.ice * (0.45 + 0.55 * smooth(0.1, 0.8, abs(r.steerS))) * grit
+        if !ramp("ice", scrape * 0.85, 0.4) { _ = ramp("carve", max(carve * 0.6, scrape * 0.5)) }
         s.pointee.grind = ramp("grind", grind * 0.6, 0.35) ? 0 : grind
         s.pointee.boost = ramp("boost", max(boost * 0.5, glide * r.ice * 0.22)) ? 0 : boost
         // Publikum an Start, Ziel und großen Schanzen

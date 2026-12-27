@@ -9,6 +9,7 @@ S = "sm-sfx"
 JOBS = [
  ("carve",  S, 8, 11, "snowboard carving hard on packed snow, continuous scraping hiss, close-up, steady loop", NEG),
  ("glide",  S, 8, 12, "snowboard gliding fast over smooth snow, soft continuous hiss, steady loop", NEG),
+ ("ice",    S, 8, 41, "sharp steel edge scraping across hard blue ice, gritty icy scratching and crackling, bright, close-up, continuous steady loop", NEG),
  ("wind",   S, 10, 13, "strong wind rushing past ears at high speed, continuous, steady loop", NEG),
  ("grind",  S, 6, 14, "snowboard grinding along a metal rail, continuous metallic scraping, steady loop", NEG),
  ("jump",   S, 2, 15, "snowboard ollie pop off snow, short snappy whoosh", NEG),

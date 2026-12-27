@@ -11,7 +11,7 @@ struct TV { float4 p; float4 n; float4 c; float4 e; };
 struct Inst { float4x4 m; float4 c; };
 struct MV { packed_float3 p; packed_float3 n; };
 struct Part { float4 ps; float4 c; };
-struct VO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 sh; float ice; };
+struct VO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 sh; float ice; float cave; };
 
 static float h21(float2 p){ p=fract(p*float2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 static float vn(float2 p){ float2 i=floor(p),f=fract(p); f=f*f*(3-2*f);
@@ -65,12 +65,26 @@ static float3 lamps(float3 w, float3 n, constant Uniforms& u){
     s+=float3(1.0,.62,.28)*u.lights[i].w*(.25+.75*saturate(dot(n,normalize(d))))/(1+r*.035); } return s; }
 
 vertex VO terrainV(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
-  VO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.ice=v[i].e.x; o.sh=u.lightVP*float4(o.w,1); return o; }
+  VO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.ice=v[i].e.x; o.cave=v[i].e.y; o.sh=u.lightVP*float4(o.w,1); return o; }
 vertex float4 terrainS(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){ return u.lightVP*float4(v[i].p.xyz,1); }
 
 fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n); float3 V=u.cam.xyz-in.w; float dist=length(V); V/=dist;
   float t=in.uv.y; float2 xz=in.w.xz;
+  if(in.cave>1.5){                            // Eiswand: tiefes Blau, leuchtende Adern, Glanz
+    float dp=in.cave-2; float2 q=float2(in.uv.x*.42,in.w.z*.30); float f=fbm(q), h=fbm(q*3.1+5);
+    float ddx=dfdx(f+h*.35), ddy=dfdy(f+h*.35); float3 a=dfdx(in.w), b=dfdy(in.w), r1=cross(b,n), r2=cross(n,a); float dt=dot(a,r1);
+    n=normalize(abs(dt)*n-sign(dt)*(ddx*r1+ddy*r2)*1.3);
+    float2 k=q*1.9+f*2.2; float vein=(1-smoothstep(.0,.035,abs(vn(k)-.5)))+.5*(1-smoothstep(.0,.03,abs(vn(k*2.3+3)-.5)));
+    float hue=vn(float2(in.w.z*.028,3)); float3 glow=mix(float3(.03,.42,.80),mix(float3(.02,.62,.66),float3(.26,.20,.90),smoothstep(.5,.8,hue)),smoothstep(.3,.6,hue));
+    float up=saturate(-n.y*.5+.5);              // von oben scheint Licht durch die Decke
+    float3 c=mix(float3(.006,.05,.15),glow*.55,smoothstep(.25,.8,f*.65+h*.35))*mix(.55,1.25,up);
+    c+=glow*vein*.55*(1-smoothstep(40.0,110.0,dist));
+    float fr=pow(1-saturate(dot(n,V)),3.0); c+=mix(glow,float3(.6,.85,1),.4)*fr*.55;
+    float3 R=reflect(-V,n); c+=float3(.7,.92,1)*pow(saturate(R.y*.4+h*.75),9)*.9;
+    c*=mix(1.0,.62,u.params.y);
+    float open=1-dp; c+=mix(float3(.45,.68,.85),float3(.75),.3)*(u.sunCol.rgb*.10+u.ambSky.rgb*.55)*open*open;
+    return float4(fog(c,in.w,u,.35),1); }
   float near=1-smoothstep(25.0,95.0,dist);
   // feine Unebenheiten und Pistenraupen-Rillen
   float e=.12; float a=fbm3(xz*1.7);
@@ -98,14 +112,15 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   float lw=max(fwidth(t),.02);
   float line=smoothstep(-1.0-lw,-1.0,t)*(1-smoothstep(-.6,-.6+lw,t))*(.65+.35*vn(xz*6));
   alb=mix(alb,in.uv.x>0?float3(.05,.2,.8):float3(.85,.08,.1),line*.85);
-  float sh=shadow(in.sh,n,sm,u);
+  float cv=saturate(in.cave); float sh=shadow(in.sh,n,sm,u)*(1-cv);
   float nl=dot(n,u.sunDir.xyz); float dif=saturate(mix(nl,nl*.8+.2,.35*(1-rk)));
   float3 amb=mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5);
+  amb=mix(amb,float3(.03,.15,.27)*mix(1.0,.6,u.params.y)*(.7+.6*vn(in.w.xz*.12)),cv);
   float3 c=alb*(u.sunCol.rgb*dif*sh+amb+lamps(in.w,n,u));
   float3 H=normalize(V+u.sunDir.xyz);
   c+=u.sunCol.rgb*sh*pow(saturate(dot(n,H)),40.0)*.12*(1-rk);
   if(ic>0){ float fr=.10+.75*pow(1-saturate(dot(n,V)),4.0); float3 R=reflect(-V,n); R.y=abs(R.y);
-    c=mix(c,skyColor(R,u,false),fr*ic*.85); c+=u.sunCol.rgb*sh*ic*pow(saturate(dot(n,H)),220.0)*2.2; c+=float3(.0,.05,.10)*ic*(1-u.params.y*.6); }
+    c=mix(c,mix(skyColor(R,u,false),float3(.05,.38,.62),cv),fr*ic*.85); c+=u.sunCol.rgb*sh*ic*pow(saturate(dot(n,H)),220.0)*2.2; c+=float3(.0,.05,.10)*ic*(1-u.params.y*.6); }
   float2 sp=xz*38; float s=h21(floor(sp)); float tw=saturate(sin(s*400+dot(V,float3(90,70,80))));
   c+=u.sunCol.rgb*step(.992,s)*pow(tw,6)*smoothstep(.45,.1,length(fract(sp)-.5))*sh*(1-smoothstep(6.0,22.0,dist))*2.2*(1-rk);
   return float4(fog(c,in.w,u,1),1);

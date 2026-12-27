@@ -73,6 +73,40 @@ if args.contains("--selftest") {
     print("Gegner:", g.rivals.map { "d=\(Int($0.d)) Stürze=\($0.crashes)" })
     exit(g.phase == .finished ? 0 : 1)
 }
+// Vibration mit angeschlossenem Controller
+if args.contains("--rumbletest") {
+    NSApplication.shared.setActivationPolicy(.accessory); let rb = Rumble()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        rb.attach(GCController.controllers().first); print("Vibration:", rb.status)
+        for (i, v) in [(Float(0.4), 0.15), (0.7, 0.15), (1.0, 0.4)].enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2 + Double(i) * 0.6) { print("  Stoß", v.0, rb.pulse(v.0, 0.5, v.1), rb.status) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { exit(0) }
+    }
+    NSApplication.shared.run()
+}
+// Höhlentest: innen, über das Dach und schräg gegen die Wände
+if args.contains("--cavetest") {
+    var bad = 0
+    for ti in Track.all.indices {
+        let c = Course(ti); var inside = 0, roof = 0, n = 0
+        for k in c.caves {
+            for off in stride(from: Float(-8), through: 8, by: 2) { for ang in [Float(-0.4), 0, 0.4] {
+                let r = Rider(course: c); r.place(d: k.a - 15, speed: 28); r.pos.x += off; r.pos.y = c.terrain(r.pos.x, r.d); r.prevPos = r.pos; r.heading += ang; r.vel = yawDir(r.heading) * 28 + UP * r.vel.y; n += 1
+                var ok = true, t = 0
+                while r.d < k.b + 5 && t < 240 * 25 { var q = Controls(); q.jump = t % 200 < 100; r.step(1 / 240, q); t += 1
+                    if r.d > k.a + 1 && r.d < k.b - 1 && (abs(r.pos.x - c.center(r.d)) > c.caveR(r.d) || r.pos.y > c.ceiling(r.pos.x, r.d) + 0.2 || r.pos.y < c.terrain(r.pos.x, r.d) - 0.5) { ok = false } }
+                if ok && r.d >= k.b + 5 { inside += 1 }
+            } }
+            for off in [Float(-6), 0, 6] {
+                let r = Rider(course: c), d = k.a + 10; r.place(d: d, speed: 28); r.pos.x += off; r.pos.y = c.roofY(r.pos.x, d) + 4; r.prevPos = r.pos; n += 1
+                var ok = true, t = 0
+                while r.d < k.b - 2 && t < 240 * 25 { r.step(1 / 240, Controls()); t += 1; if r.d < k.b - 2 && r.pos.y < c.roofY(r.pos.x, r.d) - 0.8 { ok = false } }
+                if ok && r.d >= k.b - 2 { roof += 1 }
+            }
+        }
+        print("\(Track.all[ti].name): Höhlen \(c.caves.map { "\(Int($0.a))-\(Int($0.b))" }), \(c.kickers.count) Schanzen, innen \(inside) + Dach \(roof) von \(n) sauber"); bad += n - inside - roof; if c.caves.isEmpty { bad += 1 }
+    }
+    exit(bad == 0 ? 0 : 1)
+}
 // Griffe: Tastenzuordnung, Controller-Belegung und Punkte
 if args.contains("--grabtest") {
     var bad = 0
@@ -121,6 +155,18 @@ if let dir = arg("--shots") {
     d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
     let t = R.dev.makeTexture(descriptor: d)!
     var now: Float = 0
+    if let ds = arg("--atd") {
+        var f = Frame()
+        for s in ds.split(separator: ",").compactMap({ Float($0) }) {
+            while g.player.d < s && g.phase != .finished { g.update(1 / 60); f = g.frame(1 / 60) }
+            R.hudTex = hud.render(g, dev: R.dev, width: w, height: h); R.draw(f, to: t, wait: true) { print(String(format: "d=%.0f GPU %.2f ms %@", s, $0 * 1000, "\(g.player.mode)")) }
+            savePNG(t, String(format: "%@/d%d_%05d.png", dir, g.course.index, Int(s)))
+        }
+        if args.contains("--huts") { for (i, c) in g.world.chimneys.prefix(4).enumerated() {
+            let sd: Float = c.x > g.course.center(-c.z) ? -1 : 1; f.cam = Camera(eye: c + V3(sd * 15, -4.5, 7), target: c + V3(0, -4.2, 0), up: UP, fov: 0.85); f.focus = c; f.blur = 0; R.hudTex = nil
+            R.draw(f, to: t, wait: true); savePNG(t, "\(dir)/hut\(i).png") } }
+        usleep(100_000); exit(0)
+    }
     for s in (arg("--at") ?? "5").split(separator: ",").compactMap({ Float($0) }) {
         var f = Frame()
         while now < s { g.update(1 / 60); f = g.frame(1 / 60); now += 1 / 60 }
@@ -139,7 +185,7 @@ if let dir = arg("--shots") {
     usleep(100_000); exit(0)
 }
 
-/// Controller wie bei SSX: Schultertasten greifen, Kreuz springt, Quadrat boostet. R2 boostet am Boden ebenfalls.
+/// Controller: Schultertasten greifen, Kreuz springt, Quadrat boostet. R2 boostet am Boden ebenfalls.
 func padButtons(_ c: inout Controls, jump: Bool, square: Bool, l1: Bool, r1: Bool, l2: Bool, r2: Bool) {
     if jump { c.jump = true }
     if square || r2 { c.boost = true }
@@ -150,7 +196,7 @@ func padButtons(_ c: inout Controls, jump: Bool, square: Bool, l1: Bool, r1: Boo
 final class GameView: MTKView, MTKViewDelegate {
     let game = Game()
     var renderer: Renderer!, audio: Audio!
-    let hud = HUD()
+    let hud = HUD(), rumble = Rumble()
     var keys = Set<UInt16>(), shift = false, last = CACurrentMediaTime(), frames = 0
     var padPrev: (a: Bool, m: Bool, l: Bool, r: Bool, u: Bool, d: Bool) = (false, false, false, false, false, false)
     var padY = false
@@ -165,7 +211,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let snd = [Bundle.main.resourceURL?.appendingPathComponent("audio"), cwd.deletingLastPathComponent().appendingPathComponent("audio")].compactMap { $0 }
         audio = Audio(audioDir: snd.first { FileManager.default.fileExists(atPath: $0.path) }, musicDir: [app, cwd].first { FileManager.default.fileExists(atPath: $0.path) })
         game.musicName = audio.musicName
-        game.onEvent = { [weak self] in self?.audio.event($0) }; game.onBeep = { [weak self] in self?.audio.beep($0) }
+        game.onEvent = { [weak self] e in guard let self else { return }; self.audio.event(e); self.rumble.event(e, self.game) }; game.onBeep = { [weak self] in self?.audio.beep($0) }
     }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with e: NSEvent) {
@@ -201,7 +247,8 @@ final class GameView: MTKView, MTKViewDelegate {
         c.jump = k(49); c.boost = shift
         c.grab = grabFor((k(38) ? 1 : 0) | (k(40) ? 2 : 0) | (k(37) ? 4 : 0) | (k(34) ? 8 : 0))
         c.uber = shift && c.grab > 0
-        let padNow = (GCController.current ?? GCController.controllers().first)?.extendedGamepad
+        let ctl = GCController.current ?? GCController.controllers().first, padNow = ctl?.extendedGamepad
+        rumble.attach(ctl); rumble.update(game, now: CACurrentMediaTime())
         game.padConnected = padNow != nil
         if let p = padNow {
             let x = p.leftThumbstick.xAxis.value + p.dpad.xAxis.value, y = p.leftThumbstick.yAxis.value + p.dpad.yAxis.value

@@ -111,14 +111,14 @@ final class World {
     var tv: [TV] = [], ti: [UInt32] = []
     var chunks: [(d0: Float, d1: Float, start: Int, count: Int)] = []
     var statics = DrawList()
-    var lamps: [V3] = []
+    var lamps: [V3] = [], chimneys: [V3] = []
     var mv: [TV] = [], mi: [UInt32] = []
     private var g = RNG(77)
     private var L: Float { course.length }
 
     init(_ c: Course) {
         course = c
-        terrain(); kickers(); mountains(); props()
+        terrain(); kickers(); caves(); mountains(); props()
         for i in statics.l.indices { statics.l[i].sort { $0.m.columns.3.z > $1.m.columns.3.z } }
     }
 
@@ -134,7 +134,7 @@ final class World {
                 let d = d0 + Float(r) * step, cx = c.center(d)
                 for i in 0..<nc {
                     let x = cx + us[i], h = c.terrain(x, d)
-                    b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: premul(c.paint(x, d)), e: V4(c.iceAt(x, d), 0, 0, 0))
+                    b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: premul(c.paint(x, d)), e: V4(c.iceAt(x, d), self.caveDepth(x, d), 0, 0))
                 }
             }
         }
@@ -188,6 +188,64 @@ final class World {
         }
     }
 
+    /// 0 am Eingang, 1 tief in der Höhle
+    private func caveDepth(_ x: Float, _ d: Float) -> Float {
+        guard let k = course.caves.first(where: { d > $0.a && d < $0.b }), abs(x - course.center(d)) < course.caveR(d) + 2 else { return 0 }
+        return smooth(k.a, k.a + 16, d) * (1 - smooth(k.b - 16, k.b, d))
+    }
+    private func caves() {
+        let nu = 44, c = course
+        for k in c.caves {
+            let s = ti.count, nd = Int((k.b - k.a) / 2)
+            func angle(_ i: Int) -> Float { .pi * Float(i) / Float(nu) }
+            func inner(_ i: Int, _ d: Float) -> V3 {
+                let a = angle(i), R = c.caveR(d), n = noise(Float(i) * 0.34 + 40, d / 6.5) * 0.12 + noise(Float(i) * 0.9, d / 2.6) * 0.045 + 0.01
+                return V3(c.center(d) - cos(a) * R * (1 + n), c.base(d) - 0.5 + 13 * sin(a) * (1 + n), -d)
+            }
+            func outer(_ i: Int, _ d: Float) -> V3 { let x = c.center(d) - cos(angle(i)) * (c.caveR(d) + Course.caveWall); return V3(x, c.roofY(x, d), -d) }
+            func grid(_ v: (Int, Int) -> TV, _ rows: Int) {
+                let o = UInt32(tv.count), w = UInt32(nu + 1)
+                for j in 0...rows { for i in 0...nu { tv.append(v(i, j)) } }
+                for j in 0..<UInt32(rows) { for i in 0..<UInt32(nu) { let p = o + j * w + i, q = p + w; ti += [p, p + 1, q, p + 1, q + 1, q] } }
+            }
+            let L = k.b - k.a
+            func at(_ j: Int) -> Float { k.a + L * Float(j) / Float(nd) }
+            grid({ i, j in
+                let d = at(j), p = inner(i, d), n = safeNorm(simd_cross(inner(min(i + 1, nu), d) - inner(max(i - 1, 0), d), inner(i, d + 1) - inner(i, d - 1)), UP)
+                let mid = V3(c.center(d), c.base(d) + 4, -d), nn = simd_dot(n, mid - p) < 0 ? -n : n
+                return TV(p: V4(p, angle(i) * 16), n: V4(nn, 20), e: V4(0, 2 + smooth(0, 20, d - k.a) * (1 - smooth(L - 20, L, d - k.a)), 0, 0))
+            }, nd)
+            grid({ i, j in let d = at(j), p = outer(i, d); return TV(p: V4(p, 0), n: V4(c.normal(p.x, d, kicker: -2), 20)) }, nd)
+            for (d, z) in [(k.a, Float(1)), (k.b, Float(-1))] {          // Stirnseiten
+                grid({ i, j in
+                    let t = Float(j) / 5, p = simd_mix(inner(i, d), outer(i, d), V3(repeating: t)) + V3(0, 0, z * sin(t * .pi) * (0.8 + 1.6 * noise(Float(i) * 0.5, t * 4 + d)))
+                    return TV(p: V4(p, 0), n: V4(safeNorm(V3((noise(Float(i) * 0.7, t * 5) - 0.5) * 0.8, 0.25 + t * 0.5, z), UP), 20))
+                }, 5)
+                for i in 3...nu - 3 { for _ in 0..<2 {                 // Eiszapfen am Rand
+                    let p = inner(i, d), l = g.range(0.7, 3.4) * smooth(0.15, 0.6, sin(angle(i)))
+                    statics.add(.cone, trs(p + V3(g.range(-0.5, 0.5), 0.35, z * g.range(-0.3, 0.9)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.16 + l * 0.05, l, 0.16 + l * 0.05)), V3(0.45, 0.78, 0.95), 4)
+                } }
+            }
+            chunks.append((k.a - 3, k.b + 3, s, ti.count - s))
+            for _ in 0..<150 {
+                let i = Int(g.range(7, Float(nu) - 7)), d = g.range(k.a + 4, k.b - 4), p = inner(i, d), l = min(g.range(0.5, 4.2), max(0.4, p.y - c.base(d) - 6.5))
+                statics.add(.cone, trs(p + UP * 0.3, Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.12 + l * 0.07, l, 0.12 + l * 0.07)), V3(0.16, 0.42, 0.66), 4)
+            }
+            let shine = [V3(0.05, 0.75, 1.3), V3(0.55, 0.22, 1.5), V3(0.05, 1.1, 0.85)]
+            var d = k.a + 7
+            while d < k.b - 6 {
+                for sd in [Float(-1), 1] where g.next() < 0.75 {
+                    let x = c.center(d) + sd * (c.caveR(d) - g.range(0.2, 1.1)), q = V3(x, c.terrain(x, d) - 0.4, -d), col = shine[Int(g.next() * 2.99)]
+                    for m in 0..<6 {
+                        let w = g.range(0.18, 0.55), t = g.range(0.1, 0.75), a = g.range(0, 6.28)
+                        statics.add(.gem, trs(q + V3(g.range(-0.6, 0.6), 0, g.range(-1.1, 1.1)), Quat(angle: t, axis: V3(cos(a), 0, sin(a))), V3(w, g.range(0.9, 3.4), w)), m < 2 ? col * 0.8 : V3(0.12, 0.42, 0.68), m < 2 ? 3 : 4)
+                    }
+                }
+                d += g.range(4, 9)
+            }
+        }
+    }
+
     private func mountains() {
         let na = 360, nr = 26
         func h(_ x: Float, _ z: Float) -> Float {
@@ -222,39 +280,177 @@ final class World {
             let up = g.next() < 0.45
             statics.limb(ch + r * s * 1.9, ch + r * s * (up ? 3.4 : 2.6) + UP * (up ? 0.52 : -0.48), 0.07, coat)
         }
+        let look = V3(sin(face), 0, -cos(face)), scarf = Self.coats[Int(g.next() * 6.99)], no = Quat(angle: 0, axis: UP)
+        for sd in [Float(-1), 1] { statics.add(.box, trs(p + r * sd + UP * 0.07 + look * 0.05, Quat(angle: -face, axis: UP), V3(0.16, 0.16, 0.32)), V3(0.05, 0.05, 0.06)) }
+        statics.add(.sphere, trs(p + UP * 1.47 * h, no, V3(0.15, 0.075, 0.15)), scarf)
+        statics.add(.sphere, trs(p + UP * 1.90 * h, no, V3(repeating: 0.05)), V3(0.92, 0.92, 0.94))
+        statics.add(.box, trs(p + UP * 1.69 * h + look * 0.115, Quat(angle: -face, axis: UP), V3(0.2, 0.075, 0.06)), V3(0.03, 0.03, 0.05), 4)
+        if g.next() < 0.22 {      // Board oder Ski steckt im Schnee
+            let q = p + r * 5.5, tilt = Quat(angle: g.range(-0.12, 0.12), axis: V3(0, 0, 1))
+            statics.add(.box, trs(q + UP * 0.72, tilt * Quat(angle: -face, axis: UP), V3(0.27, 1.5, 0.03)), scarf); statics.add(.box, trs(q + UP * 0.85, tilt * Quat(angle: -face, axis: UP), V3(0.29, 0.22, 0.035)), hat)
+        }
         statics.limb(hip, ch, 0.2, coat)
         statics.add(.sphere, trs(p + UP * 1.66 * h, Quat(angle: 0, axis: UP), V3(repeating: 0.135)), V3(0.85, 0.6, 0.47))
         statics.add(.sphere, trs(p + UP * 1.74 * h, Quat(angle: 0, axis: UP), V3(0.15, 0.12, 0.15)), hat)
     }
+    /// Berghütte mit Blockwänden, Schneedach, Fensterläden, Balkon und Kram vor der Tür
     private func hut(_ d: Float, _ side: Float, _ t: Float, _ s: V3) {
-        let p = at(d, side, t), q = Quat(angle: side > 0 ? -.pi / 2 : .pi / 2, axis: UP), base = p - UP * 0.6
-        func b(_ o: V3, _ sz: V3, _ c: V3, _ m: Float = 1, _ r: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) { statics.add(.box, trs(base + q.act(o), q * r, sz), c, m) }
-        let wood = V3(0.27, 0.13, 0.06), dark = V3(0.16, 0.075, 0.035)
-        b(V3(0, 0.6, 0), V3(s.x + 0.3, 1.6, s.z + 0.3), V3(0.42, 0.41, 0.4))
-        var y: Float = 1.4
-        while y < s.y { b(V3(0, y + 0.17, 0), V3(s.x, 0.31, s.z), y.truncatingRemainder(dividingBy: 0.8) < 0.4 ? wood : wood * 0.82); y += 0.35 }
-        let rise = s.x * 0.24
-        for k in 0..<6 { let f = Float(k) / 6; b(V3(0, y + rise * (f + 0.08), 0), V3(s.x * (1 - f), rise / 6 + 0.03, s.z * 0.98), wood * 0.9) }
-        let ang = atan2(rise, s.x / 2), rl = (s.x / 2 + 1.1) / cos(ang)
-        for sd in [Float(-1), 1] {
-            let r = Quat(angle: -sd * ang, axis: V3(0, 0, 1)), c = V3(sd * (s.x / 4 + 0.5), y + rise * 0.5 - 0.13, 0)
-            b(c, V3(rl, 0.16, s.z + 2.2), dark, 1, r); b(c + UP * 0.3, V3(rl, 0.45, s.z + 2.1), V3(0.92, 0.95, 1), 2, r)
-        }
-        let zf = s.z / 2 + 0.03
-        for lvl in 0..<(s.y > 5 ? 2 : 1) {
-            let wy = 2.35 + Float(lvl) * 2.4
-            for i in 0..<3 {
-                let x = (Float(i) - 1) * s.x * 0.31
-                if lvl == 0 && i == 1 { b(V3(x, 1.95, zf), V3(1.1, 2.0, 0.1), dark); continue }
-                b(V3(x, wy, zf), V3(1.05, 1.05, 0.08), V3(1.0, 0.72, 0.34), 3)
-                b(V3(x, wy, zf + 0.05), V3(0.06, 1.1, 0.05), dark); b(V3(x, wy, zf + 0.05), V3(1.1, 0.06, 0.05), dark)
-                for sd in [Float(-1), 1] { b(V3(x + sd * 0.8, wy, zf + 0.03), V3(0.45, 1.15, 0.08), V3(0.6, 0.07, 0.07)) }
+        if course.nearCave(d, 14) { return }
+        let p = at(d, side, t), q = Quat(angle: side > 0 ? -.pi / 2 : .pi / 2, axis: UP), base = p - UP * 0.6, no = Quat(ix: 0, iy: 0, iz: 0, r: 1)
+        func W(_ o: V3) -> V3 { base + q.act(o) }
+        func b(_ o: V3, _ sz: V3, _ c: V3, _ m: Float = 1, _ r: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) { statics.add(.box, trs(W(o), q * r, sz), c, m) }
+        func bar(_ a: V3, _ e: V3, _ rad: Float, _ c: V3, _ m: Float = 1, caps: Bool = true) { statics.limb(W(a), W(e), rad, c, m, caps: caps) }
+        let look = Int(g.next() * 2.99), tall = s.y > 5, snow = V3(0.92, 0.95, 1)
+        let wood = [V3(0.27, 0.13, 0.06), V3(0.17, 0.105, 0.07), V3(0.40, 0.22, 0.095)][look], dark = wood * 0.55, pale = V3(0.55, 0.36, 0.19)
+        let shut = [V3(0.6, 0.07, 0.07), V3(0.07, 0.26, 0.14), V3(0.08, 0.22, 0.48)][look], plaster = tall && look != 2
+        let hx = s.x / 2, hz = s.z / 2
+        // Steinsockel, tief genug für den Hang
+        b(V3(0, -0.9, 0), V3(s.x + 0.3, 4.6, s.z + 0.3), V3(0.30, 0.29, 0.29))
+        for row in 0..<4 { var x = -hx - 0.1; while x < hx - 0.1 { let w = min(g.range(0.45, 1.0), hx + 0.12 - x)
+            b(V3(x + w / 2, 1.2 - Float(row) * 0.42, hz + 0.17), V3(w - 0.05, 0.37, g.range(0.07, 0.16)), V3(repeating: g.range(0.30, 0.52)) * V3(1, 0.97, 0.93)); x += w } }
+        // Terrasse vor der Tür, vorn gemauert bis in den Schnee
+        func ground(_ x: Float, _ z: Float) -> Float { let w = W(V3(x, 0, z)); return course.terrain(w.x, -w.z) - base.y }
+        let zt = hz + 2.5
+        b(V3(0, -1.6, hz + 1.25), V3(s.x + 0.3, 4.6, 2.5), V3(0.30, 0.29, 0.29)); b(V3(0, 0.71, hz + 1.25), V3(s.x + 0.4, 0.1, 2.6), V3(0.46, 0.44, 0.42), 2)
+        for row in 0..<9 { var x = -hx - 0.1; while x < hx - 0.1 { let w = min(g.range(0.45, 1.0), hx + 0.12 - x)
+            if 0.45 - Float(row) * 0.42 > ground(x + w / 2, zt) - 0.4 { b(V3(x + w / 2, 0.45 - Float(row) * 0.42, zt + 0.02), V3(w - 0.05, 0.37, g.range(0.07, 0.16)), V3(repeating: g.range(0.30, 0.52)) * V3(1, 0.97, 0.93)) }; x += w } }
+        var sy: Float = 0.5, sz = zt + 0.25
+        while sy > ground(0, sz) - 0.1 && sz < zt + 5 { b(V3(0, sy - 0.6, sz), V3(2.2, 1.2, 0.42), V3(0.42, 0.40, 0.39), 2); sy -= 0.24; sz += 0.38 }
+        // Wände: runde Stämme mit überstehenden Enden, unten bei großen Häusern verputzt
+        let y0: Float = 1.4, split: Float = plaster ? 3.75 : y0
+        b(V3(0, (y0 + s.y) / 2, 0), V3(s.x - 0.12, s.y - y0 + 0.1, s.z - 0.12), wood * 0.6)
+        if plaster { b(V3(0, (y0 + split) / 2, 0), V3(s.x + 0.06, split - y0, s.z + 0.06), V3(0.80, 0.76, 0.68)); b(V3(0, split, 0), V3(s.x + 0.2, 0.2, s.z + 0.2), dark) }
+        var y = split + 0.16
+        while y < s.y {
+            let c = wood * g.range(0.82, 1.12)
+            for sd in [Float(-1), 1] {
+                bar(V3(-hx - 0.32, y, sd * (hz - 0.05)), V3(hx + 0.32, y, sd * (hz - 0.05)), 0.165, c)
+                bar(V3(sd * (hx - 0.05), y + 0.15, -hz - 0.32), V3(sd * (hx - 0.05), y + 0.15, hz + 0.32), 0.165, c * 0.94)
             }
-            if lvl == 1 { b(V3(0, 3.5, zf + 0.6), V3(s.x, 0.12, 1.3), dark); b(V3(0, 4.35, zf + 1.2), V3(s.x, 0.1, 0.1), wood)
-                for i in 0...10 { b(V3((Float(i) / 10 - 0.5) * s.x, 3.95, zf + 1.2), V3(0.12, 0.8, 0.06), wood) } }
+            y += 0.31
         }
-        b(V3(s.x * 0.25, y + rise + 0.4, -s.z * 0.2), V3(0.8, 1.8, 0.8), V3(0.35, 0.3, 0.28), 2)
-        for i in 0...14 { b(V3((Float(i) / 14 - 0.5) * (s.x + 1.6), y + rise * (1 - abs(Float(i) / 7 - 1)) - 0.35, zf + 1.05), V3(repeating: 0.09), Self.coats[i % 3] * 1.5 + 0.2, 3) }
+        let rise = s.x * 0.27
+        for k in 0..<9 { let f = Float(k) / 9; b(V3(0, y + rise * (f + 0.055), 0), V3((s.x - 0.1) * (1 - f), rise / 9 + 0.02, s.z * 0.985), wood * (k % 2 == 0 ? 0.95 : 0.8)) }
+        // Dach: Pfetten, Bretter, Zierleiste, dicke runde Schneeschicht, Zapfen
+        let ang = atan2(rise, hx), rl = (hx + 1.1) / cos(ang), zr = hz + 1.1
+        for f in [Float(-1), -0.5, 0, 0.5, 1] { b(V3(f * hx, y + rise * (1 - abs(f)) - 0.16, 0), V3(0.2, 0.24, s.z + 2.0), dark) }
+        for sd in [Float(-1), 1] {
+            let r = Quat(angle: -sd * ang, axis: V3(0, 0, 1)), c = V3(sd * (hx + 1.1) / 2, y + rise - tan(ang) * (hx + 1.1) / 2 + 0.06, 0), dir = r.act(V3(sd, 0, 0)), n = r.act(UP)
+            b(c, V3(rl, 0.14, s.z + 2.2), dark, 1, r); b(c + n * 0.30, V3(rl, 0.46, s.z + 2.05), snow, 6, r)
+            for z in [Float(-1), 1] {
+                b(c + V3(0, 0, z * (zr + 0.03)) - n * 0.05, V3(rl, 0.30, 0.07), pale, 1, r)
+                bar(c + n * 0.30 - dir * rl / 2 + V3(0, 0, z * (zr - 0.1)), c + n * 0.30 + dir * rl / 2 + V3(0, 0, z * (zr - 0.1)), 0.24, snow, 6)
+            }
+            let e = c + dir * rl / 2
+            bar(e + n * 0.28 - V3(0, 0, zr - 0.1), e + n * 0.28 + V3(0, 0, zr - 0.1), 0.26, snow, 6)
+            var z = -zr + 0.2
+            while z < zr { let l = g.range(0.15, 0.95); statics.add(.cone, trs(W(e + V3(0, -0.02, z)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.045 + l * 0.03, l, 0.045 + l * 0.03)), V3(0.55, 0.8, 0.95), 4); z += g.range(0.18, 0.5) }
+        }
+        bar(V3(0, y + rise + 0.42, -zr + 0.1), V3(0, y + rise + 0.42, zr - 0.1), 0.26, snow, 6)
+        // Fenster mit Rahmen, Vorhängen, Läden, verschneitem Sims und Blumenkasten
+        func window(_ o: V3, _ face: Quat, _ w: Float = 1.05, box: Bool = true) {
+            func f(_ v: V3, _ sz: V3, _ c: V3, _ m: Float = 1, _ r: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) { b(o + face.act(v), sz, c, m, face * r) }
+            let lit = g.next() < 0.8
+            f(V3(0, 0, 0), V3(w, 1.1, 0.06), lit ? V3(1.0, 0.70, 0.32) * g.range(0.75, 1.05) : V3(0.05, 0.08, 0.13), lit ? 3 : 4)
+            for sd in [Float(-1), 1] {
+                f(V3(sd * w * 0.36, 0.05, 0.035), V3(w * 0.24, 1.0, 0.02), lit ? V3(0.75, 0.30, 0.16) : V3(0.4, 0.38, 0.36), 1)
+                f(V3(sd * w / 2, 0, 0.06), V3(0.09, 1.24, 0.12), pale); f(V3(0, sd * 0.58, 0.06), V3(w + 0.1, 0.09, 0.12), pale)
+                f(V3(sd * (w / 2 + 0.30), 0, 0.05), V3(0.46, 1.2, 0.06), shut)
+                for v in [Float(-0.4), 0.4] { f(V3(sd * (w / 2 + 0.30), v, 0.09), V3(0.42, 0.08, 0.03), shut * 0.6) }
+                f(V3(sd * (w / 2 + 0.30), 0, 0.09), V3(0.15, 0.15, 0.03), V3(0.85, 0.80, 0.7), 1, Quat(angle: .pi / 4, axis: V3(0, 0, 1)))
+            }
+            f(V3(0, 0, 0.06), V3(0.045, 1.1, 0.05), pale); f(V3(0, 0.12, 0.06), V3(w, 0.045, 0.05), pale)
+            f(V3(0, -0.68, 0.16), V3(w + 0.3, 0.07, 0.28), dark)
+            if box {
+                f(V3(0, -0.56, 0.2), V3(w + 0.1, 0.2, 0.2), wood * 0.8)
+                for k in 0..<5 { statics.add(.sphere, trs(W(o + face.act(V3((Float(k) / 4 - 0.5) * w, -0.42, 0.21))), no, V3(0.14, 0.11, 0.12)), k % 2 == 0 ? V3(0.05, 0.2, 0.07) : V3(0.65, 0.05, 0.08)) }
+            } else { f(V3(0, -0.61, 0.17), V3(w + 0.26, 0.08, 0.26), snow, 6) }
+        }
+        let zf = hz + 0.14
+        for lvl in 0..<(tall ? 2 : 1) { for i in 0..<3 where !(lvl == 0 && i == 1) { window(V3((Float(i) - 1) * s.x * 0.31, 2.55 + Float(lvl) * 2.35, zf), no, box: lvl == 0) } }
+        window(V3(0, y + rise * 0.32, hz + 0.02), no, 0.6, box: false)
+        for sd in [Float(-1), 1] { for z in [-hz * 0.45, hz * 0.45] { for lvl in 0..<(tall ? 2 : 1) { window(V3(sd * (hx + 0.12), 2.55 + Float(lvl) * 2.35, z), Quat(angle: sd * .pi / 2, axis: UP), 0.9, box: false) } } }
+        // Tür mit Brettern, Scheibe, Kranz, Laternen und Stufen
+        for k in 0..<5 { b(V3((Float(k) - 2) * 0.22, 2.42, zf), V3(0.205, 2.0, 0.09), shut * (k % 2 == 0 ? 0.8 : 0.65)) }
+        for sd in [Float(-1), 1] { b(V3(sd * 0.62, 2.45, zf + 0.02), V3(0.14, 2.15, 0.16), pale) }
+        b(V3(0, 3.5, zf + 0.02), V3(1.5, 0.14, 0.2), pale); b(V3(0, 2.95, zf + 0.05), V3(0.42, 0.42, 0.04), V3(1, 0.7, 0.32), 3); b(V3(0.4, 2.35, zf + 0.08), V3(0.05, 0.2, 0.06), V3(0.6, 0.5, 0.2))
+        for k in 0..<10 { let a = Float(k) / 10 * 2 * .pi; statics.add(.sphere, trs(W(V3(cos(a) * 0.3, 2.95 + sin(a) * 0.3, zf + 0.1)), no, V3(repeating: 0.085)), k % 4 == 0 ? V3(0.7, 0.05, 0.06) : V3(0.04, 0.2, 0.07)) }
+        for k in 0..<3 { b(V3(0, 1.28 - Float(k) * 0.24, zf + 0.35 + Float(k) * 0.32), V3(2.0, 0.24, 0.5), V3(0.42, 0.40, 0.39), 2) }
+        for sd in [Float(-1), 1] {
+            let o = V3(sd * 1.0, 3.05, zf + 0.22)
+            b(o + V3(0, 0.24, -0.1), V3(0.05, 0.05, 0.3), V3(0.04, 0.04, 0.05)); b(o, V3(0.17, 0.26, 0.17), V3(1.0, 0.66, 0.26), 3); b(o + V3(0, 0.17, 0), V3(0.24, 0.07, 0.24), V3(0.04, 0.04, 0.05), 2)
+        }
+        lamps.append(W(V3(0, 3.1, zf + 1.2)))
+        if tall {    // Balkon mit ausgesägten Brettern
+            let yb: Float = 3.72, zb = zf + 1.35
+            b(V3(0, yb, zf + 0.7), V3(s.x + 0.3, 0.14, 1.5), dark)
+            for k in 0..<Int(s.x) { let x = (Float(k) + 0.5) / Float(Int(s.x)) * s.x - hx; bar(V3(x, yb - 0.55, zf), V3(x, yb - 0.08, zf + 0.9), 0.07, dark, caps: false) }
+            b(V3(0, yb + 0.95, zb), V3(s.x + 0.3, 0.11, 0.16), pale); b(V3(0, yb + 1.05, zb), V3(s.x + 0.25, 0.12, 0.2), snow, 6); b(V3(0, yb + 0.2, zb), V3(s.x + 0.2, 0.08, 0.1), dark)
+            var x = -hx; while x <= hx { b(V3(x, yb + 0.55, zb), V3(0.19, 0.66, 0.045), wood * 1.15); b(V3(x, yb + 0.62, zb + 0.03), V3(0.08, 0.08, 0.02), dark * 0.5, 1, Quat(angle: .pi / 4, axis: V3(0, 0, 1))); x += 0.27 }
+            for k in 0..<Int(s.x * 2) { let x = (Float(k) + 0.5) / (s.x * 2) * s.x - hx; statics.add(.sphere, trs(W(V3(x, yb + 0.72, zb + 0.16)), no, V3(0.22, 0.13, 0.14)), k % 3 == 0 ? V3(0.68, 0.05, 0.08) : V3(0.045, 0.19, 0.07)) }
+            for sd in [Float(-1), 1] { bar(V3(sd * hx, 0, zb - 0.05), V3(sd * hx, s.y, zb - 0.05), 0.11, dark) }
+        }
+        // Kamin mit Rauch
+        let ch = V3(s.x * 0.25, y + rise * 0.5 + 0.7, -s.z * 0.2)
+        b(ch, V3(0.85, 2.2, 0.85), V3(0.36, 0.31, 0.29)); for k in 0..<4 { b(ch + V3(0, Float(k) * 0.4 - 0.1, 0), V3(0.92, 0.17, 0.92), V3(repeating: 0.3 + 0.07 * Float(k % 2))) }
+        b(ch + UP * 1.18, V3(1.1, 0.14, 1.1), V3(0.2, 0.19, 0.19)); b(ch + UP * 1.3, V3(1.0, 0.16, 1.0), snow, 6); b(ch + UP * 1.45, V3(0.5, 0.3, 0.5), V3(0.10, 0.09, 0.09))
+        chimneys.append(W(ch + UP * 1.7))
+        // Brennholz, Bank, Boards und Schneewehen
+        let gy: Float = 0.75
+        for r in 0..<5 { for k in 0..<(9 - r % 2) { let z = -hz * 0.5 + Float(k) * 0.23 + Float(r % 2) * 0.115; bar(V3(-hx - 1.05, gy + Float(r) * 0.2, z), V3(-hx - 0.3, gy + Float(r) * 0.2, z), 0.105, pale * g.range(0.7, 1.1)) } }
+        b(V3(-hx - 0.65, gy + 1.12, -hz * 0.5 + 0.9), V3(1.0, 0.14, 2.3), snow, 6)
+        let bx = s.x * 0.31; b(V3(-bx, gy + 0.45, zf + 0.75), V3(1.8, 0.08, 0.45), pale, 2); b(V3(-bx, gy + 0.85, zf + 0.5), V3(1.8, 0.35, 0.06), pale)
+        for sd in [Float(-0.7), 0.7] { b(V3(-bx + sd, gy + 0.1, zf + 0.75), V3(0.1, 0.7, 0.4), dark) }
+        for k in 0..<4 {
+            let c = Self.coats[(k * 2 + look) % 7], r = Quat(angle: -0.2, axis: V3(1, 0, 0)) * Quat(angle: g.range(-0.08, 0.08), axis: V3(0, 0, 1)), o = V3(bx - 0.6 + Float(k) * 0.4, gy + 0.8, zf + 0.42)
+            b(o, V3(0.27, 1.5, 0.03), c, 1, r); b(o + V3(0, 0.1, 0.02), V3(0.28, 0.3, 0.03), Self.coats[(k + look + 3) % 7], 1, r)
+        }
+        for (x, z, rr) in [(-hx, zt + 0.2, Float(1.7)), (hx, zt + 0.2, 1.9), (hx * 0.5, zt + 0.3, 1.5), (-hx * 0.55, zt + 0.3, 1.4)] { statics.add(.sphere, trs(W(V3(x, ground(x, z) + 0.05, z)), q, V3(rr, 0.7, rr * 0.8)), snow, 6) }
+        for i in 0...18 { let f = Float(i) / 9 - 1; b(V3(f * (hx + 0.9), y + rise - tan(ang) * abs(f) * (hx + 0.9) - 0.32 - 0.08 * Float(i % 2), zr + 0.1), V3(repeating: 0.1), Self.coats[i % 3] * 1.5 + 0.2, 3) }
+    }
+    /// Pistenraupe mit Räumschild und Fräse
+    private func groomer(_ d: Float, _ side: Float, _ t: Float) {
+        let p = at(d, side, t), q = Quat(angle: side * 0.5, axis: UP)
+        func b(_ o: V3, _ sz: V3, _ c: V3, _ m: Float = 1, _ r: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) { statics.add(.box, trs(p + q.act(o), q * r, sz), c, m) }
+        let red = V3(0.72, 0.06, 0.05), blk = V3(0.035, 0.035, 0.04)
+        for s in [Float(-1), 1] {
+            b(V3(s * 1.45, 0.55, 0), V3(1.15, 0.9, 4.6), blk); for k in 0..<12 { b(V3(s * 1.45, 1.03, Float(k) * 0.4 - 2.2), V3(1.2, 0.07, 0.12), V3(repeating: 0.45)) }
+            for k in 0..<5 { let c = p + q.act(V3(s * 2.0, 0.55, Float(k) * 0.9 - 1.8)); statics.limb(c, c + q.act(V3(s * 0.08, 0, 0)), 0.36, V3(0.5, 0.5, 0.52)) }
+            b(V3(s * 0.75, 2.85, -1.75), V3(0.3, 0.2, 0.12), V3(1.6, 1.4, 1.0), 3)
+        }
+        b(V3(0, 1.25, 0.2), V3(2.3, 0.8, 4.2), red, 2); b(V3(0, 2.1, -0.7), V3(2.1, 1.2, 1.9), V3(0.05, 0.08, 0.11), 4); b(V3(0, 2.75, -0.65), V3(2.3, 0.16, 2.2), red, 2)
+        for x in [Float(-1.05), 1.05] { for z in [Float(-1.65), 0.25] { b(V3(x, 2.1, z), V3(0.1, 1.2, 0.1), red) } }
+        b(V3(0, 0.75, -3.4), V3(4.6, 1.15, 0.16), V3(0.85, 0.6, 0.05), 1, Quat(angle: 0.2, axis: V3(1, 0, 0))); b(V3(0, 0.45, 3.1), V3(4.4, 0.6, 0.8), blk, 2); b(V3(0, 2.98, -0.2), V3(0.25, 0.22, 0.25), V3(1.7, 0.7, 0.05), 3)
+    }
+    /// Marktstand mit gestreiftem Dach
+    private func stall(_ d: Float, _ side: Float, _ t: Float, _ c: V3) {
+        let p = at(d, side, t), q = Quat(angle: side > 0 ? -.pi / 2 : .pi / 2, axis: UP), white = V3(0.92, 0.92, 0.9)
+        func b(_ o: V3, _ sz: V3, _ c: V3, _ m: Float = 1, _ r: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) { statics.add(.box, trs(p + q.act(o), q * r, sz), c, m) }
+        for x in [Float(-1.6), 1.6] { for z in [Float(-0.9), 0.9] { b(V3(x, 1.1, z), V3(0.1, 2.8, 0.1), V3(0.5, 0.33, 0.18)) } }
+        b(V3(0, 0.45, 0.85), V3(3.3, 1.2, 0.12), V3(0.36, 0.2, 0.1)); b(V3(0, 1.08, 0.75), V3(3.5, 0.08, 0.7), V3(0.55, 0.36, 0.19)); b(V3(0, 1.2, -0.95), V3(3.2, 2.3, 0.06), V3(0.25, 0.14, 0.07))
+        for k in 0..<8 { let x = (Float(k) - 3.5) * 0.47, col = k % 2 == 0 ? c : white
+            b(V3(x, 2.62, 0.15), V3(0.47, 0.06, 2.5), col, 1, Quat(angle: 0.22, axis: V3(1, 0, 0))); b(V3(x, 2.22, 1.38), V3(0.47, 0.3, 0.04), col)
+            statics.add(.sphere, trs(p + q.act(V3(x, 1.2, 0.8)), q, V3(repeating: 0.11)), Self.coats[(k * 3) % 7]) }
+        b(V3(0, 2.8, 0), V3(3.7, 0.16, 1.9), V3(0.92, 0.95, 1), 6, Quat(angle: 0.22, axis: V3(1, 0, 0))); b(V3(0, 2.1, 0), V3(0.2, 0.25, 0.2), V3(1.2, 0.8, 0.35), 3)
+    }
+    private func snowman(_ d: Float, _ side: Float, _ t: Float) {
+        let p = at(d, side, t), no = Quat(angle: 0, axis: UP), w = V3(0.92, 0.95, 1), f = V3(-side, 0, 0.35)
+        for (y, r) in [(Float(0.45), Float(0.62)), (1.25, 0.44), (1.86, 0.30)] { statics.add(.sphere, trs(p + UP * y, no, V3(repeating: r)), w, 6) }
+        let n = safeNorm(f, UP), sd = simd_cross(n, UP)
+        statics.limb(p + UP * 1.86 + n * 0.26, p + UP * 1.83 + n * 0.62, 0.045, V3(0.95, 0.38, 0.04))
+        for s in [Float(-1), 1] { statics.add(.sphere, trs(p + UP * 1.96 + n * 0.26 + sd * s * 0.1, no, V3(repeating: 0.04)), V3(repeating: 0.02)); statics.limb(p + UP * 1.35 + sd * s * 0.38, p + UP * 1.75 + sd * s * 1.0, 0.03, V3(0.16, 0.09, 0.05)) }
+        for y in [Float(1.1), 1.3, 1.48] { statics.add(.sphere, trs(p + UP * y + n * 0.42, no, V3(repeating: 0.045)), V3(repeating: 0.02)) }
+        statics.limb(p + UP * 1.62, p + UP * 1.70, 0.27, V3(0.7, 0.08, 0.08)); statics.limb(p + UP * 2.08, p + UP * 2.12, 0.36, V3(repeating: 0.03)); statics.limb(p + UP * 2.1, p + UP * 2.5, 0.22, V3(repeating: 0.03))
+    }
+    /// Wehende Fahnen an Start und Ziel
+    private func flags(_ a: Float, _ b: Float) {
+        var d = a, i = 0
+        while d < b { for s in [Float(-1), 1] {
+            let p = at(d, s, 5.2), c = [V3(1, 0.36, 0.03), V3(0.04, 0.5, 0.75), V3(0.75, 0.08, 0.5)][i % 3]
+            statics.limb(p - UP * 0.5, p + UP * 6, 0.06, V3(0.75, 0.76, 0.8))
+            for k in 0..<9 { let y = 5.7 - Float(k) * 0.36, x: Float = 0.55, z = 0.13 * sin(Float(k) * 0.8 + d)
+                statics.add(.box, trs(p + V3(x, y, z), Quat(angle: -0.28 * cos(Float(k) * 0.8 + d), axis: V3(1, 0, 0)), V3(1.0, 0.41, 0.03)), k == 2 || k == 6 ? V3(0.93, 0.93, 0.95) : c) }
+        }; d += 13; i += 1 }
     }
     private func arch(_ d: Float) {
         let c = V3(course.center(d), course.terrain(course.center(d), d), -d), R = course.halfW(d) * 0.62
@@ -304,6 +500,12 @@ final class World {
             let x = course.center(d) * 0.55 + s * 52, y = course.terrain(x, d), t = V3(x, max(y + 15, course.base(d) + 26), -d)
             statics.limb(V3(x, y - 1, -d), t, 0.42, V3(0.20, 0.24, 0.30), 1, caps: false)
             statics.add(.box, trs(t, Quat(angle: 0, axis: UP), V3(7, 0.5, 0.7)), V3(0.20, 0.24, 0.30), 2)
+            statics.limb(V3(x, y - 2, -d), V3(x, y + 1.2, -d), 0.85, V3(0.42, 0.41, 0.40), 2)
+            for k in 0..<Int((t.y - y) / 0.6) { statics.add(.box, trs(V3(x, y + 1.4 + Float(k) * 0.6, -d + 0.52), Quat(angle: 0, axis: UP), V3(0.5, 0.05, 0.06)), V3(0.6, 0.5, 0.08)) }      // Leiter
+            for sd in [Float(-1), 1] {
+                statics.limb(t - UP * 2.2, t + V3(sd * 2.6, -0.1, 0), 0.1, V3(0.20, 0.24, 0.30), 1, caps: false)
+                for k in 0..<4 { let w = t + V3(sd * 3.3, -0.42, (Float(k) - 1.5) * 0.5); statics.limb(w - V3(0.07, 0, 0), w + V3(0.07, 0, 0), 0.2, V3(0.05, 0.05, 0.06)) }     // Rollen
+            }
             let e = [t + V3(-3.3, -0.2, 0), t + V3(3.3, -0.2, 0)]
             for (k, a) in prev.enumerated() {
                 let b = e[k]; func at(_ f: Float) -> V3 { a + (b - a) * f - UP * 4 * f * (1 - f) * 2.2 }
@@ -311,7 +513,12 @@ final class World {
                 let f: Float = k == 0 ? 0.35 : 0.7, h = at(f), col = Self.coats[(i * 2 + k) % 7]
                 statics.limb(h, h - UP * 1.6, 0.05, V3(0.1, 0.1, 0.1), 1, caps: false)
                 statics.add(.box, trs(h - UP * 2.8, Quat(angle: 0, axis: UP), V3(1.9, 2.1, 2.5)), col, 2)
-                statics.add(.box, trs(h - UP * 2.5, Quat(angle: 0, axis: UP), V3(1.96, 0.9, 2.2)), V3(0.75, 0.62, 0.38), 3)
+                statics.add(.box, trs(h - UP * 2.5, Quat(angle: 0, axis: UP), V3(1.96, 0.9, 2.2)), V3(0.10, 0.16, 0.22), 4)
+                statics.add(.box, trs(h - UP * 2.5, Quat(angle: 0, axis: UP), V3(1.6, 0.9, 2.56)), V3(0.10, 0.16, 0.22), 4)
+                for (u, v) in [(Float(-1), Float(-1)), (-1, 1), (1, -1), (1, 1)] { statics.add(.box, trs(h + V3(u * 0.93, -2.5, v * 1.23), Quat(angle: 0, axis: UP), V3(0.13, 1.0, 0.13)), col * 0.7) }
+                statics.add(.sphere, trs(h - UP * 1.75, Quat(angle: 0, axis: UP), V3(1.0, 0.32, 1.3)), V3(0.92, 0.95, 1), 6)
+                statics.add(.box, trs(h - UP * 1.72, Quat(angle: 0, axis: UP), V3(0.12, 0.3, 1.6)), V3(0.12, 0.12, 0.14))
+                for u in [Float(-1), 1] { for v in [Float(-0.5), 0, 0.5] { statics.add(.box, trs(h + V3(u * 1.03, -3.0, v), Quat(angle: 0, axis: UP), V3(0.05, 1.5, 0.12)), Self.coats[(i + Int(v * 4) + 5) % 7]) } }
             }
             prev = e; d += 88; i += 1
         }
@@ -367,6 +574,9 @@ final class World {
         func crowd(_ a: Float, _ b: Float, _ n: Int) {
             for _ in 0..<n { let s: Float = g.next() < 0.5 ? -1 : 1; person(at(g.range(a, b), s, g.range(0.8, 4)), face: g.range(-0.5, 0.5) + .pi / 2) }
         }
+        groomer(118, -1, 9); groomer(L + 60, -1, 24); snowman(52, -1, 6.5); snowman(88, 1, 6); snowman(L - 12, 1, 6.5)
+        stall(30, -1, 7.5, V3(0.75, 0.08, 0.08)); stall(56, 1, 6.5, V3(0.05, 0.3, 0.65)); stall(82, -1, 7, V3(0.06, 0.42, 0.2)); stall(L - 14, -1, 7, V3(0.75, 0.08, 0.08)); stall(L + 6, 1, 7, V3(0.95, 0.5, 0.05))
+        flags(14, 100); flags(L - 70, L + 60)
         crowd(12, 95, 90); crowd(L - 60, L + 80, 130)
         for k in course.kickers where k.h > 4.5 && !k.alt { crowd(k.d - 8, k.d + 14, 20) }
         var d: Float = 20, i = 0
@@ -376,7 +586,7 @@ final class World {
                 statics.limb(p, p + UP * 1.9, 0.05, c)
                 statics.add(.sphere, trs(p + UP * 2.1, Quat(angle: 0, axis: UP), V3(0.3, 0.3, 0.06)), c)
             }
-            if i % 2 == 0 {
+            if i % 2 == 0 && !course.nearCave(d + 9, 6) {
                 let s: Float = i % 4 == 0 ? 1 : -1, p = at(d + 9, s, 2.2), top = p + UP * 5
                 statics.limb(p, top, 0.08, V3(0.04, 0.045, 0.06))
                 statics.add(.box, trs(top + UP * 0.3, Quat(angle: 0, axis: UP), V3(0.4, 0.55, 0.4)), V3(1.0, 0.74, 0.38), 3)

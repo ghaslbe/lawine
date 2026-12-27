@@ -4,6 +4,7 @@ import Foundation
 struct Kicker { var d: Float; var u: Float; var halfW: Float; var len: Float; var h: Float; var alt = false }
 struct Rail { var pts: [V3]; var d0: Float; var d1: Float }
 struct Ice { var d0: Float; var d1: Float; var u: Float; var w: Float; var edge: Float }
+struct Cave { var a: Float; var b: Float }
 struct Tree { var pos: V3; var h: Float; var r: Float }
 
 /// Beschreibung einer wählbaren Strecke
@@ -39,6 +40,7 @@ final class Course {
     private(set) var trees: [Tree] = []
     private(set) var ice: [Ice] = []
     private(set) var rocks: [Tree] = []
+    private(set) var caves: [Cave] = []
     private(set) var gates: [Float] = [], rockGates: [Float] = []
     private var buckets: [Int: [Tree]] = [:]
 
@@ -50,7 +52,7 @@ final class Course {
             baseY.append(y); baseS.append(-s)
             y -= 0.5 * (s + slope(Float(i + 1)))
         }
-        buildFeatures()
+        buildFeatures(); placeCaves()
         placeIce(); placeRocks(); plantTrees()
     }
 
@@ -106,6 +108,7 @@ final class Course {
     /// Seite der Kurvenbande (-1, +1) oder 0
     func fenceSide(_ d: Float) -> Float {
         guard d > 120, d < length - 80 else { return 0 }
+        if nearCave(d, 6) { return 0 }
         for s in track.shortcuts where d > s.a - 25 && d < s.b + 25 { return 0 }
         let k = center(d + 14) + center(d - 14) - 2 * center(d)
         return abs(k) < 0.52 ? 0 : (k > 0 ? -1 : 1)
@@ -132,6 +135,7 @@ final class Course {
     }
     /// Boden unter dem Punkt; Schanzen zählen nur, wenn man nicht unter ihnen ist.
     func ground(_ x: Float, _ d: Float, _ y: Float) -> (h: Float, kicker: Int) {
+        if onRoof(x, d, y) { return (roofY(x, d), -2) }
         for (i, k) in kickers.enumerated() where d <= k.d && d >= k.d - k.len && abs(x - kickerX(k, d)) < k.halfW {
             let h = kickerY(k, x, d)
             if h < y + 0.5 { return (h, i) }
@@ -149,11 +153,49 @@ final class Course {
     }
     func normal(_ x: Float, _ d: Float, kicker: Int) -> V3 {
         let e: Float = 0.35
-        let f: (Float, Float) -> Float = kicker >= 0 ? { self.kickerY(self.kickers[kicker], $0, $1) } : { self.terrain($0, $1) }
+        let f: (Float, Float) -> Float = kicker >= 0 ? { self.kickerY(self.kickers[kicker], $0, $1) } : kicker == -2 ? { self.roofY($0, $1) } : { self.terrain($0, $1) }
         let dx = (f(x + e, d) - f(x - e, d)) / (2 * e), dd = (f(x, d + e) - f(x, d - e)) / (2 * e)
         return simd_normalize(V3(-dx, 1, dd))   // z = -d
     }
     func heading(_ d: Float) -> Float { atan2(center(d + 4) - center(d - 4), 8) }
+
+    // MARK: Eishöhlen: Tunnel über der Piste, das Dach ist ebenfalls befahrbar
+    func nearCave(_ d: Float, _ m: Float) -> Bool { caves.contains { d > $0.a - m && d < $0.b + m } }
+    func caveR(_ d: Float) -> Float { halfW(d) + 4.5 }
+    static let caveWall: Float = 10
+    func ceiling(_ x: Float, _ d: Float) -> Float { let u = (x - center(d)) / caveR(d); return base(d) - 0.5 + 13 * sqrt(max(0, 1 - u * u)) }
+    func roofY(_ x: Float, _ d: Float) -> Float {
+        let u = min(abs(x - center(d)) / (caveR(d) + Self.caveWall), 1)
+        return max(terrain(x, d), base(d) + 17.5 * (1 - pow(u, 2.6)) + (noise(x / 9 + 3, d / 9) - 0.5) * 1.4)
+    }
+    /// Über der Mitte der Eisdecke gilt das Dach als Boden, darunter die Höhle
+    func onRoof(_ x: Float, _ d: Float, _ y: Float) -> Bool {
+        nearCave(d, 0) && abs(x - center(d)) < caveR(d) + Self.caveWall && y > (ceiling(x, d) + roofY(x, d)) / 2
+    }
+    func inCave(_ p: V3) -> Bool { nearCave(-p.z, 0) && abs(p.x - center(-p.z)) < caveR(-p.z) && !onRoof(p.x, -p.z, p.y) }
+    private func placeCaves() {
+        for _ in 0..<(index == 2 ? 2 : 1) {
+            var best: (cost: Float, a: Float)?; let len: Float = index == 2 ? 165 : 140
+            var a = length * 0.2
+            while a < length * 0.85 {
+                let b = a + len
+                let free = !track.shortcuts.contains { $0.a < b + 60 && $0.b > a - 60 } && !track.drops.contains { $0 > a - 95 && $0 < b + 30 } && !nearCave(a, 700)
+                if free {
+                    let cost = kickers.reduce(Float(0)) { $0 + ($1.d > a - 100 && $1.d - $1.len < b + 16 ? 1 : 0) }
+                    if best == nil || cost < best!.cost { best = (cost, a) }
+                }
+                a += 10
+            }
+            guard let q = best else { continue }
+            let c = Cave(a: q.a, b: q.a + len); caves.append(c)
+            kickers.removeAll { $0.d > c.a - 100 && $0.d - $0.len < c.b + 16 }      // in der Höhle springt niemand gegen die Decke
+            if !rails.contains(where: { $0.d1 > c.a && $0.d0 < c.b }) {
+                var p: [V3] = [], d = c.a + 40
+                while d <= c.b - 30 { let x = center(d) + 4.5; p.append(V3(x, terrain(x, d) + lerp(0.3, 1, smooth(c.a + 40, c.a + 49, d)), -d)); d += 3 }
+                rails.append(Rail(pts: p, d0: c.a + 40, d1: d - 3))
+            }
+        }
+    }
 
     private func buildFeatures() {
         func r(_ a: Float, _ b: Float, _ u: Float, _ alt: Bool = false, _ high: Float = 1.0) {
@@ -239,6 +281,9 @@ final class Course {
             else { ice.append(Ice(d0: d, d1: d + l, u: 0, w: g.range(2.4, 3.4), edge: side)) }
             i += 1; d += l * 0.6 + g.range(35, 85) * (index == 2 ? 0.6 : 1)
         }
+        ice.removeAll { p in caves.contains { p.d1 > $0.a - 5 && p.d0 < $0.b + 5 } }
+        for c in caves { ice.append(Ice(d0: c.a + 4, d1: c.b + 10, u: -2.5, w: 4.2, edge: 0)) }      // Höhlenboden
+        ice.sort { $0.d0 < $1.d0 }
         // kein Eis unter Schanzen: davor enden oder dahinter beginnen
         ice = ice.compactMap { p in
             var p = p
@@ -265,7 +310,7 @@ final class Course {
     private func placeRocks() {
         var g = RNG(track.seed &* 991 &+ 5)
         func rock(_ d: Float, _ s: Float, _ t: Float, _ rad: Float, _ h: Float) {
-            let x = center(d) + s * (halfW(d) + t); if offTrack(x, d) < rad + 1.2 { return }
+            let x = center(d) + s * (halfW(d) + t); if offTrack(x, d) < rad + 1.2 || (nearCave(d, rad + 3) && offTrack(x, d) < rad + 17) { return }
             let k = Tree(pos: V3(x, terrain(x, d), -d), h: h, r: rad)
             rocks.append(k); for b in Int(floor((d - rad) / 8))...Int(floor((d + rad) / 8)) { buckets[b, default: []].append(k) }
         }
@@ -277,7 +322,7 @@ final class Course {
             d += g.range(14, 42)
         }
         // Tore dort, wo niemand hindurchfliegt oder -springt
-        func calm(_ d: Float) -> Bool { altCenter(d) == nil && altCenter(d + 20) == nil && altCenter(d - 20) == nil && !kickers.contains { d > $0.d - 22 && d < $0.d + 24 } }
+        func calm(_ d: Float) -> Bool { !nearCave(d, 25) && altCenter(d) == nil && altCenter(d + 20) == nil && altCenter(d - 20) == nil && !kickers.contains { d > $0.d - 22 && d < $0.d + 24 } }
         d = 150; var i = 0
         while d < length - 160 { if calm(d) { if i % 3 == 2 { rockGates.append(d) } else { gates.append(d) }; i += 1; d += 270 } else { d += 6 } }
         for q in rockGates { for s in [Float(-1), 1] { rock(q, s, 9, 7, 17) } }
@@ -291,7 +336,7 @@ final class Course {
             let side: Float = g.next() < 0.5 ? -1 : 1
             let t = 8 + 78 * pow(g.next(), 1.3)
             let x = center(d) + side * (halfW(d) + t)
-            if offTrack(x, d) < 7 { continue }
+            if offTrack(x, d) < 7 || (nearCave(d, 4) && offTrack(x, d) < 17) { continue }
             if noise(x / 30 + 50, d / 30) < 0.33 { continue }
             let h = g.range(5, 12)
             if rocks.contains(where: { abs($0.pos.z + d) < $0.r + 1 && abs($0.pos.x - x) < $0.r + 1 }) { continue }

@@ -8,10 +8,13 @@
 |---|---|
 | ![Menu](docs/menu.jpg) | ![Neon Park](docs/neon-park.jpg) |
 | ![Glacier Drop](docs/glacier-drop.jpg) | ![Rider](docs/rider.jpg) |
+| ![Ice cave](docs/ice-cave.jpg) | ![Mountain hut](docs/hut.jpg) |
 
 ## Features
 
 - Four tracks (2.7 to 4.2 km) with kickers, cliffs, rails, shortcuts and blue ice that makes you faster
+- Glowing ice caves you can ride through, or over the roof
+- Controller support with rumble
 - Four lighting moods, from alpine morning to polar night with northern lights
 - Spins, flips, grabs, grinds, combos and uber tricks. Six uber tricks spell L-A-W-I-N-E and unlock endless boost
 - Three AI opponents
@@ -67,6 +70,8 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
 - `--selftest --track 0-3`: the autopilot rides a full race
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
+- `--cavetest`: rides through and over every ice cave
+- `--rumbletest`: controller rumble
 - `--grabtest`: grab keys, controller mapping and points
 - `--grabsheet <folder>`: renders every grab
 - `--icetest`: speed gained on each ice patch

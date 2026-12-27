@@ -110,6 +110,18 @@ final class Rider {
             if vn < 0 { vel -= out * vn * 1.15; if vn < -4 && mode == .ground { wobble = 0.5; events.append(.land(min(-vn, 8))) } }
             if mode == .ground { heading = ch + clamp(wrapAngle(heading - ch), -0.1, 0.1) }
         }
+        // Höhle: Wände leiten ab, die Decke bremst nur nach oben
+        if mode != .rail, course.nearCave(d, 0), !course.onRoof(pos.x, d, pos.y) {
+            let cx = course.center(d), o = pos.x - cx, lim = course.caveR(d) - 0.9
+            if abs(o) > lim && abs(o) < lim + 14 {
+                let s: Float = o < 0 ? -1 : 1, ch = course.heading(d), out = V3(cos(ch), 0, sin(ch)) * s, vn = simd_dot(vel, out)
+                pos.x = cx + s * lim
+                if vn > 0 { vel -= out * vn * 1.2; if vn > 4 { events.append(.land(min(vn, 8))) } }
+                if mode == .ground { heading = ch + clamp(wrapAngle(heading - ch), -0.12, 0.12) }
+            }
+            let top = course.ceiling(pos.x, d) - 1.9
+            if mode == .air && pos.y > top { pos.y = max(top, course.terrain(pos.x, d)); vel.y = min(vel.y, -1) }
+        }
         if mode != .ground { ice *= exp(-10 * dt) }
         airBlend += ((mode == .air ? 1 : 0) - airBlend) * damp(9, dt)
         let grabbing = mode == .air && grab > 0 && uber == 0
@@ -223,7 +235,7 @@ final class Rider {
         var p = pos, v = vel, t: Float = 0
         while t < 9 {
             v.y -= Self.airG(v.y) * 0.08; p += v * 0.08; t += 0.08
-            if p.y <= course.terrain(p.x, -p.z) { return t }
+            if p.y <= (course.onRoof(p.x, -p.z, p.y) ? course.roofY(p.x, -p.z) : course.terrain(p.x, -p.z)) { return t }
         }
         return t
     }
@@ -454,10 +466,10 @@ final class Rider {
         crashT += dt
         vel.y -= Self.g * dt
         pos += vel * dt
-        let h = course.terrain(pos.x, d) + 0.25
+        let gr = course.ground(pos.x, d, pos.y), h = (gr.kicker == -2 ? gr.h : course.terrain(pos.x, d)) + 0.25
         if pos.y < h {
             pos.y = h
-            let n = course.normal(pos.x, d, kicker: -1)
+            let n = course.normal(pos.x, d, kicker: gr.kicker == -2 ? -2 : -1)
             let vn = simd_dot(vel, n)
             if vn < 0 { vel -= n * vn * 1.25 }
             vel *= exp(-1.5 * dt); crashSpin *= exp(-1.8 * dt)
@@ -467,8 +479,8 @@ final class Rider {
         if crashT > 1.7 {
             if course.offTrack(pos.x, d) > 0.5 { place(d: d, speed: 10) } else {
                 switchStance = false; mode = .ground
-                pos.y = course.terrain(pos.x, d)
-                normal = course.normal(pos.x, d, kicker: -1)
+                pos.y = h - 0.25
+                normal = course.normal(pos.x, d, kicker: gr.kicker == -2 ? -2 : -1)
                 heading = course.heading(d)
                 let f = yawDir(heading)
                 vel = safeNorm(f - normal * simd_dot(f, normal), f) * max(10, min(speed, 16))
