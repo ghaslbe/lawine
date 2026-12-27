@@ -1,0 +1,246 @@
+let shaderSource = """
+#include <metal_stdlib>
+using namespace metal;
+struct Uniforms {
+  float4x4 viewProj, lightVP, invViewProj;
+  float4 cam, sunDir, sunCol, ambSky, ambGround, skyTop, skyHor, params, camRight, camUp;
+  float4 lights[8];
+};
+// params: Zeit, Nacht, Nebeldichte, Polarlicht
+struct TV { float4 p; float4 n; float4 c; float4 e; };
+struct Inst { float4x4 m; float4 c; };
+struct MV { packed_float3 p; packed_float3 n; };
+struct Part { float4 ps; float4 c; };
+struct VO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 sh; float ice; };
+
+static float h21(float2 p){ p=fract(p*float2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+static float vn(float2 p){ float2 i=floor(p),f=fract(p); f=f*f*(3-2*f);
+  return mix(mix(h21(i),h21(i+float2(1,0)),f.x),mix(h21(i+float2(0,1)),h21(i+float2(1,1)),f.x),f.y); }
+static float fbm(float2 p){ float a=.5,s=0; for(int i=0;i<5;i++){ s+=a*vn(p); p=p*2.03+17.1; a*=.5;} return s; }
+
+static float fbm3(float2 p){ return .5*vn(p)+.25*vn(p*2.03+17.1)+.125*vn(p*4.12+51.8)+.06; }
+static float3 skyColor(float3 d, constant Uniforms& u, bool detail){
+  float h=max(d.y,0.0);
+  float3 c=mix(u.skyHor.rgb,u.skyTop.rgb,1-exp(-h*4.5));
+  float s=max(dot(d,u.sunDir.xyz),0.0);
+  c+=u.sunCol.rgb*(pow(s,8.0)*.10+pow(s,90.0)*.25)*(1-u.params.y*.8);
+  if(detail){
+    c+=u.sunCol.rgb*smoothstep(.9994,.9998,s)*mix(12.0,2.0,u.params.y);
+    if(d.y>0.01){
+      float2 q=d.xz/(d.y+.12);
+      float cl=fbm(q*float2(.7,1.3)+u.params.x*.008);
+      cl=smoothstep(.48,.82,cl)*smoothstep(0.01,.2,d.y);
+      c=mix(c,mix(u.skyHor.rgb*1.05,u.sunCol.rgb*.5+u.ambSky.rgb*.5,.55),cl*.75*(1-u.params.y*.75));
+      if(u.params.y>.5){
+        float2 g=d.xz/(d.y+.4)*130; float st=h21(floor(g)); float2 f=fract(g)-.5;
+        c+=step(.985,st)*smoothstep(.28,.0,length(f))*1.3;
+      }
+      if(u.params.w>0){
+        float2 a=d.xz/(d.y+.25);
+        for(int i=0;i<3;i++){
+          float w=a.y*.6+float(i)*1.1+1.4*fbm(float2(a.x*.6+float(i)*3,u.params.x*.03));
+          float band=exp(-pow(fract(w*.35)-.5,2)*70);
+          float ray=.45+.55*vn(float2(a.x*9+float(i)*7,u.params.x*.25));
+          c+=mix(float3(.05,.95,.5),float3(.5,.15,.9),smoothstep(.2,.75,d.y+.15*float(i)))*band*ray*smoothstep(.04,.25,d.y)*.42*u.params.w;
+        }
+      }
+    }
+  }
+  return c;
+}
+static float3 fog(float3 c, float3 w, constant Uniforms& u, float k){
+  float3 v=w-u.cam.xyz; float l=length(v); float f=1-exp(-pow(l*u.params.z*k,1.35));
+  return mix(c,skyColor(normalize(float3(v.x,max(v.y,0.0)+l*.03,v.z)),u,false),f);
+}
+static float shadow(float4 sh, float3 n, depth2d<float> t, constant Uniforms& u){
+  float2 uv=sh.xy*float2(.5,-.5)+.5;
+  float edge=max(abs(sh.x),abs(sh.y)); if(edge>=1||sh.z>=1) return 1;
+  constexpr sampler s(filter::linear,compare_func::less_equal,address::clamp_to_edge);
+  float s0=0; float b=.0006+.0016*(1-saturate(dot(n,u.sunDir.xyz)));
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) s0+=t.sample_compare(s,uv+float2(x,y)/2600.0,sh.z-b);
+  return mix(s0/9,1.0,smoothstep(.85,1.0,edge));
+}
+static float3 lamps(float3 w, float3 n, constant Uniforms& u){
+  float3 s=0; for(int i=0;i<8;i++){ if(u.lights[i].w<=0) continue; float3 d=u.lights[i].xyz-w; float r=dot(d,d);
+    s+=float3(1.0,.62,.28)*u.lights[i].w*(.25+.75*saturate(dot(n,normalize(d))))/(1+r*.035); } return s; }
+
+vertex VO terrainV(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
+  VO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.ice=v[i].e.x; o.sh=u.lightVP*float4(o.w,1); return o; }
+vertex float4 terrainS(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){ return u.lightVP*float4(v[i].p.xyz,1); }
+
+fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
+  float3 n=normalize(in.n); float3 V=u.cam.xyz-in.w; float dist=length(V); V/=dist;
+  float t=in.uv.y; float2 xz=in.w.xz;
+  float near=1-smoothstep(25.0,95.0,dist);
+  // feine Unebenheiten und Pistenraupen-Rillen
+  float e=.12; float a=fbm3(xz*1.7);
+  float2 g=float2(fbm3((xz+float2(e,0))*1.7)-a,fbm3((xz+float2(0,e))*1.7)-a)/e;
+  n=normalize(n-float3(g.x,0,g.y)*(t>0?.16:.07)*mix(.25,1.0,near));
+  float groom=smoothstep(-.8,-2.5,t);
+  float ph=in.uv.x*24.0; float aa=1-smoothstep(.6,2.2,fwidth(ph));
+  float patch=smoothstep(.38,.55,vn(xz*float2(.12,.03)));
+  n=normalize(n+float3(cos(ph)*.17*groom*aa*patch,0,0));
+  float tr=0; for(int i=0;i<3;i++){ float c=float(i)*4.1-4.2+3.2*sin(in.w.z*.037+float(i)*2.3)+1.2*sin(in.w.z*.11+float(i)); tr+=exp(-pow((in.uv.x-c)*7,2)); }
+  float3 alb=float3(.90,.93,.98)*mix(.93,1.0,a);
+  alb*=1-.16*saturate(tr)*groom*(1-smoothstep(50.0,130.0,dist));
+  float rk=smoothstep(.60,.50,normalize(in.n).y+(fbm3(xz*.22)-.5)*.35)*smoothstep(8.0,16.0,t);
+  float3 rock=mix(float3(.13,.115,.11),float3(.30,.27,.25),fbm3(float2(xz.x+xz.y,in.w.y*2.5)*.5));
+  alb=mix(alb,rock,rk);
+  float pn=smoothstep(.25,.62,vn(float2(in.uv.x*1.1,in.w.z*.09))*.6+vn(float2(in.uv.x*5,in.w.z*.35))*.4); alb=mix(alb,in.c.rgb/max(in.c.a,.001)*mix(.8,1.15,a),saturate(in.c.a)*pn*.85*(1-rk));
+  // blankes Eis: blau, spiegelnd, mit Rissen und Luftblasen
+  float ic=smoothstep(.34,.52,in.ice+(vn(xz*.9)-.5)*.30+(vn(xz*3.1)-.5)*.14)*step(.02,in.ice);
+  if(ic>0){
+    float3 gn=normalize(in.n); n=normalize(mix(n,gn-float3(g.x,0,g.y)*.018,ic));
+    float2 q=xz*.55+fbm3(xz*.4)*1.6; float cr=1-smoothstep(.0,.030,abs(vn(q)-.5)); cr=max(cr,(1-smoothstep(.0,.035,abs(vn(q*2.3+7)-.5)))*.55);
+    float dp=fbm3(xz*.33+V.xz*.5); float3 ib=mix(float3(.015,.20,.48),float3(.12,.55,.82),dp);
+    ib=mix(ib,float3(.72,.90,1),cr*.55*(1-smoothstep(35.0,90.0,dist))); alb=mix(alb,ib,ic*.94);
+  }
+  float lw=max(fwidth(t),.02);
+  float line=smoothstep(-1.0-lw,-1.0,t)*(1-smoothstep(-.6,-.6+lw,t))*(.65+.35*vn(xz*6));
+  alb=mix(alb,in.uv.x>0?float3(.05,.2,.8):float3(.85,.08,.1),line*.85);
+  float sh=shadow(in.sh,n,sm,u);
+  float nl=dot(n,u.sunDir.xyz); float dif=saturate(mix(nl,nl*.8+.2,.35*(1-rk)));
+  float3 amb=mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5);
+  float3 c=alb*(u.sunCol.rgb*dif*sh+amb+lamps(in.w,n,u));
+  float3 H=normalize(V+u.sunDir.xyz);
+  c+=u.sunCol.rgb*sh*pow(saturate(dot(n,H)),40.0)*.12*(1-rk);
+  if(ic>0){ float fr=.10+.75*pow(1-saturate(dot(n,V)),4.0); float3 R=reflect(-V,n); R.y=abs(R.y);
+    c=mix(c,skyColor(R,u,false),fr*ic*.85); c+=u.sunCol.rgb*sh*ic*pow(saturate(dot(n,H)),220.0)*2.2; c+=float3(.0,.05,.10)*ic*(1-u.params.y*.6); }
+  float2 sp=xz*38; float s=h21(floor(sp)); float tw=saturate(sin(s*400+dot(V,float3(90,70,80))));
+  c+=u.sunCol.rgb*step(.992,s)*pow(tw,6)*smoothstep(.45,.1,length(fract(sp)-.5))*sh*(1-smoothstep(6.0,22.0,dist))*2.2*(1-rk);
+  return float4(fog(c,in.w,u,1),1);
+}
+// Bergkulisse
+vertex VO mountV(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
+  VO o; o.w=v[i].p.xyz+float3(u.cam.x,u.cam.y,u.cam.z); o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=v[i].p.xz; o.c=v[i].p.y; o.sh=0; return o; }
+fragment float4 mountF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
+  float2 p=in.uv*.012; float e=.35; float a=fbm(p);
+  float2 g=float2(fbm(p+float2(e,0))-a,fbm(p+float2(0,e))-a)/e;
+  float3 n=normalize(normalize(in.n)-float3(g.x,0,g.y)*2.6);
+  float rk=smoothstep(.70,.52,n.y+(fbm(p*3)-.5)*.45);
+  float3 alb=mix(float3(.90,.93,1),float3(.13,.14,.19),rk*.92);
+  float forest=smoothstep(60.0,-120.0,in.c.x+(fbm(p*2)-.5)*260);
+  alb=mix(alb,float3(.10,.14,.15),forest*step(.42,vn(p*14))*.8);
+  float3 c=alb*(u.sunCol.rgb*saturate(dot(n,u.sunDir.xyz))+mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5));
+  float3 f=fog(c,in.w,u,mix(.17,.24,u.params.y));
+  return float4(mix(f,skyColor(normalize(float3(in.w.x-u.cam.x,40,in.w.z-u.cam.z)),u,false),smoothstep(-60.0,-330.0,in.c.x)),1);
+}
+vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]]){
+  VO o; float4x4 m=I[k].m; float4 w=m*float4(float3(v[i].p),1);
+  float3 s=float3(length_squared(m[0].xyz),length_squared(m[1].xyz),length_squared(m[2].xyz));
+  o.w=w.xyz; o.pos=u.viewProj*w; o.n=float3x3(m[0].xyz,m[1].xyz,m[2].xyz)*(float3(v[i].n)/s);
+  o.uv=float2(v[i].p[0]+v[i].p[2],v[i].p[1]); o.c=I[k].c; o.sh=u.lightVP*w; return o; }
+vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]]){
+  return u.lightVP*(I[k].m*float4(float3(v[i].p),1)); }
+fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
+  float3 n=normalize(in.n), V=normalize(u.cam.xyz-in.w); float m=in.c.a; float3 alb=in.c.rgb;
+  if(m>2.5&&m<3.5) return float4(fog(alb*mix(1.0,3.2,u.params.y),in.w,u,1),1);
+  float cd=length(u.cam.xyz-in.w); if(m>1.5&&m<2.5&&cd<7&&h21(floor(in.pos.xy))>smoothstep(2.5,7.0,cd)) discard_fragment();
+  if(m>1.5&&m<2.5){ float s=smoothstep(.12,.55,n.y+(vn(in.w.xz*2.3+in.w.y)-.5)*.55); alb=mix(alb,float3(.9,.94,1),s); }
+  if(m>4.5&&m<5.5){                           // Fels: Schichten, Risse, Schnee auf Absätzen
+    float2 q=float2(in.w.x+in.w.z*.8,in.w.y*1.6+in.w.x*.25); float f=fbm(q*.45), g=fbm(q*1.7+9);
+    float dx=dfdx(f+g*.5), dy=dfdy(f+g*.5); float3 a=dfdx(in.w), b=dfdy(in.w), r1=cross(b,n), r2=cross(n,a); float dt=dot(a,r1);
+    n=normalize(abs(dt)*n-sign(dt)*(dx*r1+dy*r2)*1.5);
+    alb=mix(alb*.42,alb*1.35,smoothstep(.25,.75,f*.6+g*.4)); alb*=1-.45*smoothstep(.06,.0,abs(g-.5));
+    alb=mix(alb,float3(.9,.94,1),smoothstep(.50,.72,n.y+(f-.5)*.5)); m=1; }
+  if(m>5.5) m=1;
+  float sh=shadow(in.sh,n,sm,u); float nl=dot(n,u.sunDir.xyz);
+  float3 amb=mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5);
+  float3 c=alb*(u.sunCol.rgb*saturate(nl*.85+.15)*sh+amb+lamps(in.w,n,u));
+  float fr=pow(1-saturate(dot(n,V)),4.0); float3 H=normalize(V+u.sunDir.xyz);
+  if(m>3.5){ c=mix(c,skyColor(reflect(-V,n)*float3(1,sign(reflect(-V,n).y),1),u,false),.25+.5*fr)+float3(.05,.28,.38)*.55; c+=u.sunCol.rgb*sh*pow(saturate(dot(n,H)),80.0)*1.5; }
+  else c+=(u.ambSky.rgb*.5+u.sunCol.rgb*.25*sh)*fr*.6+u.sunCol.rgb*sh*pow(saturate(dot(n,H)),30.0)*.12;
+  return float4(fog(c,in.w,u,1),1);
+}
+struct FV { float4 p,n,c,c2; };
+struct FO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 c2; float4 sh; float mat [[flat]]; };
+vertex FO figV(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
+  FO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.c2=v[i].c2; o.sh=u.lightVP*float4(o.w,1); o.mat=v[i].c.w; return o; }
+vertex float4 figS(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){ return u.lightVP*float4(v[i].p.xyz,1); }
+// Relief aus einer Höhenfunktion über Bildschirm-Ableitungen
+static float3 bump(float3 n, float3 w, float h){
+  float3 a=dfdx(w), b=dfdy(w), r1=cross(b,n), r2=cross(n,a); float det=dot(a,r1);
+  return normalize(abs(det)*n-sign(det)*(dfdx(h)*r1+dfdy(h)*r2)); }
+static float ln(float d, float w){ float f=fwidth(d)+1e-5; return 1-smoothstep(w-f*.5,w+f,abs(d)); }
+static float gt(float d){ float f=fwidth(d)+1e-5; return smoothstep(-f,f,d); }
+fragment float4 figF(FO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
+  float3 V=normalize(u.cam.xyz-in.w), n=normalize(in.n); if(dot(n,V)<-.15) n=-n;
+  int m=int(in.mat+.5); float3 c=in.c.rgb, c2=in.c2.rgb; float U=in.uv.x, v=in.uv.y;
+  float gloss=20, spec=.10, sheen=.6, wrap=.2; float h=0; float dist=length(u.cam.xyz-in.w);
+  float fu=min(U,1-U), nr=1-smoothstep(5.0,13.0,dist);
+  float3 dark=float3(.022,.024,.03);
+  if(m==5){                                   // Jacke
+    float d=abs(cos(U*6.2832)), yoke=v-(.80-.20*d);
+    float a=gt(yoke), b=gt(yoke+.030)*(1-a);
+    c=mix(c,c2,a); c=mix(c,dark,b);
+    c=mix(c,dark,ln(v-.022,.022));
+    float back=abs(U-.5); float chev=ln(v-.43-back*1.1,.020)*step(back,.085); c=mix(c,c2,chev);
+    float zip=ln(fu,.0075)*(1-gt(v-.96)); c=mix(c,dark,zip); c=mix(c,float3(.6),ln(fu,.0018)*step(.5,fract(v*70))*nr);
+    float pk=ln(fu-.115-(v-.27)*.25,.004)*step(.19,v)*step(v,.34); c=mix(c,dark,pk);
+    h=(vn(float2(U*26,v*22))*.004+vn(float2(U*60,v*50))*.0015)*nr; spec=.30; gloss=26;
+  } else if(m==6){                            // Ärmel
+    float a=gt(v-.20)*(1-gt(v-.33)), b=ln(v-.355,.012); c=mix(c,c2,a); c=mix(c,dark,b); c=mix(c,dark,gt(v-.945));
+    h=(vn(float2(U*14,v*24))*.0035+vn(float2(U*30,v*60))*.0012)*nr; spec=.30; gloss=26;
+  } else if(m==7){                            // Hose
+    c=mix(c,c2,ln(fu,.022)); c=mix(c,dark,ln(fu-.032,.004)*.8);
+    float2 q=float2(fu-.10,v-.30); float box=max(abs(q.x)/.055,abs(q.y)/.085); c*=1-.45*ln(box-1,.06); c*=1-.4*ln(q.y-.045,.004)*step(box,1.0);
+    c*=.92+.16*vn(float2(U*40,v*60)); h=(vn(float2(U*12,v*18))*.005+vn(float2(U*44,v*60))*.001)*nr; spec=.10;
+  } else if(m==8){                            // Strick
+    float st=step(.36,fract(v*3.2+.22)); c=mix(c2,c,st);
+    float2 k=float2(U*44,v*26); k.y+=abs(fract(k.x)-.5)*.9; float kn=(1-abs(fract(k.x)*2-1))*.6+(1-abs(fract(k.y)*2-1))*.4;
+    float vis=1-smoothstep(.35,1.0,max(fwidth(U*44),fwidth(v*26))); c*=mix(.86,.62+.5*kn,vis); h=kn*.0035*vis; spec=.02; sheen=1.1; wrap=.35;
+  } else if(m==9){ spec=.10; gloss=18; wrap=.4; c+=float3(.05,.0,.0)*(1-abs(dot(n,V))); sheen=.35; }
+  else if(m==10){ spec=.55; gloss=60; sheen=.5; }
+  else if(m==12){                             // Board-Design
+    float z=v*2-1, x=U*2-1; float p=fract(abs(z)*2.6-abs(x)*.32); float3 b2=c*.25;
+    c=mix(c,b2,gt(abs(z)-.36)*(1-gt(abs(z)-.80))); c=mix(c,c2,gt(p-.70)*gt(abs(z)-.30)); 
+    c=mix(c,c2,ln(abs(x)-.86,.03)); c=mix(c,c2*.9,ln(x-z*2.2,.12)*step(abs(z),.22)); spec=.8; gloss=90; sheen=.6;
+    c=mix(c,float3(.85,.9,.97),smoothstep(.62,.78,fbm(in.uv*float2(5,17)))*.55); }
+  else if(m==13){ float s=vn(float2(U*70,v*7)); c*=.65+.6*s; h=s*.002*nr; spec=.12; gloss=14; sheen=.9; wrap=.35; }
+  else if(m==14){ c=mix(c,c2,gt(sin(v*24+U*5)-.2)); spec=.7; gloss=90; }
+  else { c*=.92+.16*vn(in.w.xy*0+float2(U*30,v*30)); h=vn(float2(U*22,v*18))*.0015*nr; }
+  if(h!=0) n=bump(n,in.w,h);
+  float sh=shadow(in.sh,n,sm,u), ao=in.c2.a, nl=dot(n,u.sunDir.xyz);
+  float3 bounce=u.sunCol.rgb*.16*saturate(-n.y*.6+.4)*saturate(u.sunDir.y*1.6);   // Licht vom Schnee
+  float3 amb=(mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5)+bounce)*ao;
+  float3 o=c*(u.sunCol.rgb*saturate((nl+wrap)/(1+wrap))*sh*mix(1.0,ao,.5)+amb+lamps(in.w,n,u));
+  float nv=saturate(dot(n,V)), fr=pow(1-nv,4.0); float3 H=normalize(V+u.sunDir.xyz); float sp=pow(saturate(dot(n,H)),gloss);
+  if(m==11){ float3 R=reflect(-V,n); float3 env=R.y>0?skyColor(R,u,false):u.ambSky.rgb*1.3+u.sunCol.rgb*.35;
+    float3 tint=mix(c,c.gbr,saturate(in.uv.y*.9+fr*.5)*.45); o=tint*.10*(amb+u.sunCol.rgb*sh)+env*tint*(.75+.6*fr)+u.sunCol.rgb*sh*pow(saturate(dot(n,H)),160.0)*3; }
+  else o+=u.sunCol.rgb*sh*sp*spec+(u.ambSky.rgb*.55+u.sunCol.rgb*.22*sh)*fr*sheen*.6*ao;
+  return float4(fog(o,in.w,u,1),1);
+}
+struct SO { float4 pos [[position]]; float2 uv; };
+vertex SO fullV(uint i [[vertex_id]]){ SO o; float2 p=float2((i<<1)&2,i&2); o.pos=float4(p*2-1,1,1); o.uv=float2(p.x,1-p.y); return o; }
+fragment float4 skyF(SO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
+  float4 a=u.invViewProj*float4(in.uv.x*2-1,1-in.uv.y*2,1,1); return float4(skyColor(normalize(a.xyz/a.w-u.cam.xyz),u,true),1); }
+
+vertex VO partV(uint i [[vertex_id]], uint k [[instance_id]], const device Part* P [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
+  VO o; float2 q=float2(i&1,i>>1)*2-1; float3 w=P[k].ps.xyz+(u.camRight.xyz*q.x+u.camUp.xyz*q.y)*P[k].ps.w;
+  o.w=w; o.pos=u.viewProj*float4(w,1); o.uv=q; o.c=P[k].c; o.n=UP3; o.sh=0; return o; }
+fragment float4 partF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
+  float a=saturate(1-length(in.uv)); a*=a*(3-2*a); float al=abs(in.c.a);
+  float3 c=in.c.a<0?in.c.rgb*4:in.c.rgb*(u.sunCol.rgb*.55+u.ambSky.rgb+lamps(in.w,float3(0,1,0),u));
+  return float4(c,1)*a*al; }
+vertex VO trailV(uint i [[vertex_id]], const device Part* P [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
+  VO o; o.w=P[i].ps.xyz; o.pos=u.viewProj*float4(o.w,1); o.pos.z-=.0002*o.pos.w; o.uv=float2(P[i].ps.w,0); o.c=P[i].c; o.n=UP3; o.sh=0; return o; }
+fragment float4 trailF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
+  if(in.c.a<0){ float g=-in.c.a*pow(saturate(1-abs(in.uv.x)),1.5); return float4(in.c.rgb*3.2+pow(saturate(1-abs(in.uv.x)*1.6),3)*2.5,.6)*g; }
+  float a=in.c.a*(1-smoothstep(.55,1.0,abs(in.uv.x))); return float4(u.ambSky.rgb*in.c.rgb,1)*a; }
+
+fragment float4 brightF(SO in [[stage_in]], texture2d<float> t [[texture(0)]]){
+  constexpr sampler s(filter::linear); float3 c=min(t.sample(s,in.uv).rgb,float3(12)); float l=max(c.r,max(c.g,c.b));
+  return float4(c*smoothstep(.95,2.2,l),1); }
+struct Post { float4 a; };  // Tempo-Unschärfe, Bildformat, Abdunklung, HUD
+static float3 aces(float3 x){ return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14)); }
+fragment float4 postF(SO in [[stage_in]], constant Post& p [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> b [[texture(1)]], texture2d<float> hud [[texture(2)]]){
+  constexpr sampler s(filter::linear,address::clamp_to_edge);
+  float2 d=in.uv-float2(.5,.52); float r=length(d*float2(p.a.y,1)); float k=p.a.x*smoothstep(.22,.95,r)*.09;
+  float3 c=0; float j=h21(in.pos.xy); for(int i=0;i<8;i++) c+=t.sample(s,in.uv-d*k*(float(i)+j)/8).rgb; c/=8;
+  c+=b.sample(s,in.uv).rgb*.55;
+  c=aces(c*.82); float l=dot(c,float3(.3,.59,.11)); c=mix(float3(l),c,1.14);
+  c*=1-.32*smoothstep(.45,1.15,r); c*=1-p.a.z;
+  if(p.a.w>0){ float4 h=hud.sample(s,in.uv); c=c*(1-h.a)+h.rgb; }
+  return float4(c,1);
+}
+""".replacingOccurrences(of: "UP3", with: "float3(0,1,0)")

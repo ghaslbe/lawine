@@ -1,0 +1,248 @@
+import AppKit
+import Metal
+
+func fmtTime(_ t: Float) -> String { String(format: Language.english ? "%d:%02d.%02d" : "%d:%02d,%02d", Int(t) / 60, Int(t) % 60, Int(t * 100) % 100) }
+func fmtNum(_ n: Int) -> String { let f = NumberFormatter(); f.numberStyle = .decimal; f.locale = Locale(identifier: tr("de_DE", "en_US")); return f.string(from: n as NSNumber)! }
+
+/// HUD per CoreGraphics in eine Textur; virtuelle Höhe 900 Punkte
+final class HUD {
+    private var ctx: CGContext!, texs: [MTLTexture] = [], n = 0, w = 0, h = 0
+    private let cyan = NSColor(srgbRed: 0.25, green: 0.88, blue: 1, alpha: 1), orange = NSColor(srgbRed: 1, green: 0.48, blue: 0.08, alpha: 1)
+    private let panel = NSColor(srgbRed: 0.03, green: 0.07, blue: 0.14, alpha: 0.78)
+    private var shownScore: Float = 0
+    var W: CGFloat = 1600
+    let H: CGFloat = 900
+
+    private var fonts: [CGFloat: NSFont] = [:]
+    func font(_ s0: CGFloat, italic: Bool = true) -> NSFont {
+        let s = (s0 * 4).rounded() / 4, key = italic ? s : -s
+        if let f = fonts[key] { return f }
+        let f = makeFont(s, italic); fonts[key] = f; return f
+    }
+    private func makeFont(_ s: CGFloat, _ italic: Bool) -> NSFont {
+        let f = NSFont.systemFont(ofSize: s, weight: .black)
+        return italic ? NSFont(descriptor: f.fontDescriptor, textTransform: AffineTransform(m11: 1, m12: 0, m21: 0.2, m22: 1, tX: 0, tY: 0)) ?? f : f
+    }
+    private func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ c: NSColor = .white, align: CGFloat = 0, italic: Bool = true, alpha: CGFloat = 1) {
+        guard alpha > 0.01 else { return }
+        // versetzte Kopie statt weichem Schatten: deutlich billiger
+        let f = font(size, italic: italic), al = alpha * c.alphaComponent, o = max(1.5, size * 0.045)
+        let a = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c.withAlphaComponent(al)])
+        let px = x - (align == 0 ? 0 : a.size().width * align)
+        NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: NSColor.black.withAlphaComponent(0.5 * al)]).draw(at: NSPoint(x: px + o * 0.6, y: y - o))
+        a.draw(at: NSPoint(x: px, y: y))
+    }
+    private func slab(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: NSColor) {
+        let k = h * 0.2, p = NSBezierPath(); p.move(to: NSPoint(x: x, y: y)); p.line(to: NSPoint(x: x + w, y: y)); p.line(to: NSPoint(x: x + w + k, y: y + h)); p.line(to: NSPoint(x: x + k, y: y + h)); p.close()
+        c.setFill(); p.fill()
+    }
+
+    func render(_ g: Game, dev: MTLDevice, width: Int, height: Int) -> MTLTexture {
+        let nh = min(height, 1100), nw = width * nh / max(height, 1)
+        if nw != w || nh != h {
+            w = nw; h = nh
+            ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: w, height: h, mipmapped: false); d.usage = .shaderRead
+            texs = (0..<4).map { _ in dev.makeTexture(descriptor: d)! }
+        }
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.saveGState(); let s = CGFloat(h) / H; ctx.scaleBy(x: s, y: s); W = CGFloat(w) / s
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        paint(g)
+        NSGraphicsContext.restoreGraphicsState(); ctx.restoreGState()
+        n = (n + 1) % texs.count
+        texs[n].replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: ctx.data!, bytesPerRow: w * 4)
+        return texs[n]
+    }
+
+    // MARK: Textanimation
+    /// schießt über das Ziel hinaus und federt zurück
+    private func back(_ t: Float) -> CGFloat { let x = clamp(t, 0, 1) - 1; return CGFloat(1 + 2.7 * x * x * x + 1.7 * x * x) }
+    private func out(_ t: Float) -> CGFloat { let x = 1 - clamp(t, 0, 1); return CGFloat(1 - x * x * x) }
+    /// knallt aus der Vergrößerung herein
+    private func slam(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ c: NSColor = .white, t: Float, align: CGFloat = 0.5, from: CGFloat = 1.9, alpha: CGFloat = 1) {
+        guard t > 0 else { return }
+        let z = 1 + (from - 1) * (1 - back(t / 0.28))
+        text(s, x, y - size * (z - 1) * 0.5, size * z, c, align: align, alpha: alpha * out(t / 0.12))
+    }
+    /// Buchstaben kommen nacheinander herein
+    private func letters(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ c: NSColor = .white, t: Float, align: CGFloat = 0, step: Float = 0.022, rise: CGFloat = 0.7, alpha: CGFloat = 1) {
+        let a = NSAttributedString(string: s, attributes: [.font: font(size)])
+        if t > step * Float(s.count) + 0.3 { text(s, x, y, size, c, align: align, alpha: alpha); return }
+        let x0 = x - a.size().width * align
+        for (i, ch) in s.enumerated() {
+            let u = t - Float(i) * step; guard u > 0, ch != " " else { continue }
+            let dx = i == 0 ? 0 : a.attributedSubstring(from: NSRange(location: 0, length: String(s.prefix(i)).utf16.count)).size().width
+            text(String(ch), x0 + dx + (1 - out(u / 0.2)) * size * 0.8, y - (1 - back(u / 0.26)) * size * rise, size, c, alpha: alpha * out(u / 0.12))
+        }
+    }
+    /// Balken mit weichen Enden, wischt von der Mitte auf
+    private func strip(_ y: CGFloat, _ h: CGFloat, _ w: CGFloat, _ k: CGFloat, _ c: NSColor) {
+        guard k > 0.01 else { return }
+        let r = NSRect(x: W / 2 - w * k / 2, y: y, width: w * k, height: h)
+        NSGradient(colorsAndLocations: (c.withAlphaComponent(0), 0), (c, 0.22), (c, 0.78), (c.withAlphaComponent(0), 1))!.draw(in: r, angle: 0)
+    }
+    /// Bauchbinde links unten: Strich wächst, Zeilen fahren versetzt ein
+    private func lowerThird(_ a: String, _ b: String, t: Float, until: Float) {
+        guard t > 0, t < until else { return }
+        let o = 1 - out((t - until + 0.3) / 0.3) * (t > until - 0.3 ? 1 : 0), dx = -(1 - o) * 80
+        NSGradient(starting: NSColor.black.withAlphaComponent(0.55 * o), ending: .clear)!.draw(in: NSRect(x: 0, y: 180, width: W * 0.5, height: 190), angle: 0)
+        cyan.withAlphaComponent(o).setFill(); let h = 130 * out(t / 0.3); NSRect(x: 70 + dx, y: 340 - h, width: 6, height: h).fill()
+        letters(a, 94 + dx, 270, 58, t: t - 0.12, alpha: o); letters(b, 90 + dx, 216, 34, cyan, t: t - 0.32, step: 0.012, alpha: o)
+    }
+
+    /// Vorführmodus: Hinweis und die Tasten, die der Autopilot gerade drückt
+    private func demo(_ g: Game) {
+        let c = g.demoKeys, r = g.player
+        text(tr("DEMO  –  TASTE DRÜCKEN", "DEMO  –  PRESS ANY KEY"), W / 2, 6, 22, align: 0.5, alpha: CGFloat(0.6 + 0.4 * sin(g.time * 4)))
+        func cap(_ s: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ on: Bool) {
+            let b = NSBezierPath(roundedRect: NSRect(x: x, y: y - (on ? 2 : 0), width: w, height: 38), xRadius: 7, yRadius: 7)
+            (on ? orange : panel).setFill(); b.fill(); NSColor.white.withAlphaComponent(on ? 0.9 : 0.25).setStroke(); b.lineWidth = 1.5; b.stroke()
+            text(s, x + w / 2, y + 7, 18, on ? .white : NSColor.white.withAlphaComponent(0.55), align: 0.5, italic: false)
+        }
+        let x = W - 470, y: CGFloat = 40
+        cap("↑", x + 44, y + 44, 40, c.pitch > 0.3); cap("←", x, y, 40, c.steer < -0.35); cap("↓", x + 44, y, 40, c.pitch < -0.3); cap("→", x + 88, y, 40, c.steer > 0.35)
+        cap(tr("LEERTASTE", "SPACE"), x - 150, y, 136, c.jump); cap("SHIFT", x - 150, y + 44, 80, c.boost || c.uber)
+        for (i, k) in ["J", "K", "L", "I"].enumerated() { cap(k, x - 334 + CGFloat(i) * 44, y, 40, r.mode == .air && c.grab == i + 1) }
+    }
+
+    private func paint(_ g: Game) {
+        defer { if g.demoMode { demo(g) } }
+        switch g.phase {
+        case .title: title(g)
+        case .finished: race(g); results(g)
+        case .paused: race(g); text(tr("PAUSE", "PAUSED"), W / 2, 470, 110, align: 0.5); text(tr("Enter: weiter    R: zurück auf die Piste    M: Musik    N: nächstes Lied    Cmd+Q: beenden", "Enter: resume    R: back on track    M: music    N: next song    Cmd+Q: quit"), W / 2, 420, 24, cyan, align: 0.5, italic: false)
+        case .countdown:
+            race(g); lowerThird(g.course.track.name.uppercased(), "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))", t: g.phaseT, until: 9)
+            let c = Int(ceil(g.count)); if c <= 3 && c > 0 { let u = Float(c) - g.count; slam("\(c)", W / 2, 440, 230, orange, t: u + 0.001, from: 2.6, alpha: 1 - out((u - 0.75) / 0.25) * (u > 0.75 ? 1 : 0)) }
+        case .race:
+            race(g); lowerThird(g.course.track.name.uppercased(), "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))", t: g.phaseT + 3.2, until: 4.4)
+            if g.clock < 1 { slam(tr("LOS!", "GO!"), W / 2, 450, 190, cyan, t: g.clock + 0.01, from: 2.4, alpha: CGFloat(clamp((1 - g.clock) * 3, 0, 1))) }
+        }
+    }
+    private func title(_ g: Game) {
+        let t = g.phaseT
+        NSGradient(starting: NSColor.black.withAlphaComponent(0.66 * out(t / 0.5)), ending: .clear)!.draw(in: NSRect(x: 0, y: 0, width: W * 0.64, height: H), angle: 0)
+        slam("LAWINE", 78, 670, 170, t: t - 0.25, align: 0, from: 1.5)
+        cyan.setFill(); NSRect(x: 90, y: 666, width: 610 * out((t - 0.6) / 0.45), height: 5).fill()
+        text(tr("Snowboarden. Nativ für den Mac.", "Snowboarding. Native on the Mac."), 90 - (1 - out((t - 0.85) / 0.35)) * 40, 620, 30, italic: false, alpha: out((t - 0.85) / 0.35))
+        // Streckenwahl
+        var y: CGFloat = 556
+        for (i, trk) in Track.all.enumerated() {
+            let sel = i == g.trackIndex, u = out((t - 1.0 - Float(i) * 0.08) / 0.3), grow = sel ? out(g.trackT / 0.22) : 0, h: CGFloat = sel ? 46 + 50 * grow : 46, dx = -(1 - u) * 90 + 16 * grow
+            y -= h
+            slab(84 + dx, y, 560, h - 6, (sel ? NSColor(srgbRed: 0.05, green: 0.16, blue: 0.27, alpha: 0.9) : panel).withAlphaComponent((sel ? 0.92 : 0.6) * u))
+            if sel { slab(78 + dx, y, 7, h - 6, orange) }
+            text(trk.name.uppercased(), 108 + dx + (h - 46) * 0.15, y + h - 42, 26 + 4 * grow, sel ? orange : .white, alpha: u)
+            text(String(repeating: "◆", count: trk.level) + String(repeating: "◇", count: 3 - trk.level), 640 + dx, y + h - 38, 19, cyan, align: 1, italic: false, alpha: u)
+            if sel {
+                text("\(km(trk)) km  ·  \(trk.info)", 112 + dx, y + 27, 19, italic: false, alpha: grow * u)
+                text(g.loading ? tr("Strecke wird gebaut …", "Building track …") : tr("Bestzeit  ", "Best time  ") + (g.best.map(fmtTime) ?? "–"), 110 + dx, y + 5, 18, cyan, italic: false, alpha: grow * u)
+            }
+        }
+        let a = out((t - 1.4) / 0.3)
+        text(tr("LICHT", "LIGHT"), 90, y - 42, 19, cyan, alpha: a); text("‹", 166 - CGFloat(sin(g.time * 5)) * 3, y - 47, 30, cyan, alpha: a)
+        letters(g.mood.name.uppercased(), 188, y - 46, 28, t: min(t - 1.4, g.moodT)); text("›", 206 + size(g.mood.name.uppercased(), 28) + CGFloat(sin(g.time * 5)) * 3, y - 47, 30, cyan, alpha: a)
+        text(tr("MUSIK", "MUSIC"), 90, y - 78, 19, cyan, alpha: a)
+        let nm = g.musicName.count > 30 ? g.musicName.prefix(29) + "…" : Substring(g.musicName)
+        letters(String(nm), 188, y - 81, 24, t: min(t - 1.4, g.musicT), step: 0.012); text(tr("T: wechseln", "T: change"), 206 + size(String(nm), 24), y - 77, 17, cyan, italic: false, alpha: a)
+        text(tr("ENTER – STARTEN", "ENTER – START"), 90, y - 130, 34, orange, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
+        let k = [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
+                 ("Shift", tr("Boost   ·   J K L I: Grabs   ·   Shift + Grab: Über-Trick bei voller Leiste", "Boost   ·   J K L I: grabs   ·   Shift + grab: uber trick when the bar is full")), ("R P M N G", tr("Zurücksetzen, Pause, Musik an/aus, nächstes Lied, Sprache: English", "Reset, pause, music on/off, next song, language: Deutsch"))]
+        for (i, r) in k.enumerated() {
+            let yy = 118 - CGFloat(i) * 28, u = out((t - 1.8 - Float(i) * 0.06) / 0.3), dx = -(1 - u) * 60
+            text(r.0, 90 + dx, yy, 17, cyan, italic: false, alpha: u); text(r.1, 205 + dx, yy, 17, italic: false, alpha: u)
+        }
+    }
+    private func km(_ t: Track) -> String { dec(t.length / 1000) }
+    private func size(_ s: String, _ z: CGFloat) -> CGFloat { NSAttributedString(string: s, attributes: [.font: font(z)]).size().width }
+    private func race(_ g: Game) {
+        let r = g.player
+        slab(30, 780, 170, 90, panel); slab(24, 780, 7, 90, orange)
+        let green = NSColor(srgbRed: 0.35, green: 1, blue: 0.45, alpha: 1), pl = g.phase == .finished ? g.finalPlace : g.place
+        slam("\(pl)", 60, 775, 82, pl == 1 ? green : pl == 4 ? orange : .white, t: g.placeT + 0.02, align: 0, from: 1.7)
+        text("/4", 122, 790, 42)
+        shownScore += (Float(r.score) - shownScore) * 0.2
+        slab(30, 722, 250, 46, panel); text(tr("PUNKTE", "SCORE"), 46, 734, 17, cyan); text(fmtNum(Int(shownScore.rounded())), 278, 727, 30, align: 1)
+        slab(W - 270, 812, 230, 58, panel); text(fmtTime(g.clock), W - 50, 818, 40, align: 1)
+        // Fortschritt
+        let px = W - 46, y0: CGFloat = 330, ph: CGFloat = 420
+        NSColor.black.withAlphaComponent(0.55).setFill(); NSBezierPath(roundedRect: NSRect(x: px - 5, y: y0, width: 10, height: ph), xRadius: 5, yRadius: 5).fill()
+        for (i, q) in g.riders.enumerated().reversed() {
+            let c = outfits[i].coat, y = y0 + ph * (1 - CGFloat(clamp(q.d / g.course.length, 0, 1))), s: CGFloat = i == 0 ? 11 : 7
+            NSColor.white.setFill(); NSBezierPath(ovalIn: NSRect(x: px - s - 2, y: y - s - 2, width: 2 * s + 4, height: 2 * s + 4)).fill()
+            NSColor(srgbRed: CGFloat(sqrt(c.x)), green: CGFloat(sqrt(c.y)), blue: CGFloat(sqrt(c.z)), alpha: 1).setFill(); NSBezierPath(ovalIn: NSRect(x: px - s, y: y - s, width: 2 * s, height: 2 * s)).fill()
+        }
+        // Tacho
+        let cx = W - 130, cy: CGFloat = 130
+        panel.setFill(); NSBezierPath(ovalIn: NSRect(x: cx - 95, y: cy - 95, width: 190, height: 190)).fill()
+        let kmh = r.speed * 3.6
+        for i in 0..<36 {
+            let f = CGFloat(i) / 35, a = (225 - 270 * f) * .pi / 180, on = Float(f) * 200 < kmh
+            (on ? (f > 0.75 ? orange : f > 0.5 ? NSColor.systemYellow : cyan) : NSColor.white.withAlphaComponent(0.14)).setStroke()
+            let p = NSBezierPath(); p.lineWidth = 7; p.move(to: NSPoint(x: cx + cos(a) * 72, y: cy + sin(a) * 72)); p.line(to: NSPoint(x: cx + cos(a) * 89, y: cy + sin(a) * 89)); p.stroke()
+        }
+        text("\(Int(kmh))", cx, cy - 26, 60, align: 0.5); text("KM/H", cx, cy - 48, 17, cyan, align: 0.5)
+        // Boost und LAWINE
+        let bw: CGFloat = 330
+        slab(34, 40, bw, 34, panel)
+        if r.meter > 0.01 { slab(38, 45, (bw - 8) * CGFloat(r.meter), 24, r.uberReady ? orange : cyan) }
+        text(r.avalanche ? tr("BOOST OHNE ENDE", "ENDLESS BOOST") : r.freeBoost > 0 ? tr("FREIER BOOST", "FREE BOOST") : r.uberReady ? tr("ÜBER-TRICKS BEREIT", "UBER TRICKS READY") : "BOOST", 52, 77, 17, r.uberReady ? orange : cyan)
+        for (i, c) in uberWord.enumerated() {
+            let x = 38 + CGFloat(i) * 54; let hop = i == r.letters - 1 ? CGFloat(max(0, 0.5 - g.letterT)) * 44 : 0
+            let wave = r.avalanche ? CGFloat(max(0, sin(g.time * 9 - Float(i) * 0.8))) * 10 : 0; let dy = hop + wave; slab(x, 110 + dy, 46, 50, i < r.letters ? orange : panel)
+            text(String(c), x + 28, 112 + dy, 36, i < r.letters ? .white : NSColor.white.withAlphaComponent(0.3), align: 0.5)
+        }
+        // Sprungkraft beim Aufladen; Zeiger zeigt die vorgespannte Drehung
+        if r.charge > 0.02 && (r.mode == .ground || r.mode == .rail) {
+            let x = W / 2 - 130; slab(x, 92, 260, 26, panel)
+            for i in 0..<20 where Float(i) / 20 < r.charge { slab(x + 5 + CGFloat(i) * 12.6, 96, 9.5, 18, i > 15 ? orange : i > 9 ? .systemYellow : cyan) }
+            text(tr("SPRUNG", "JUMP"), W / 2, 120, 17, cyan, align: 0.5)
+            if abs(r.prewind) > 0.2 { let l = r.prewind < 0, n = 1 + Int(abs(r.prewind) * 2.4); text(String(repeating: l ? "‹" : "›", count: n), W / 2 + (l ? -165 : 172), 82, 40, orange, align: 0.5) }
+        }
+        // Tricks: Balken wischt auf, Name läuft ein, Punkte zählen hoch
+        if g.phase == .finished { return }
+        if g.popupT < 2.2 {
+            let t = g.popupT, a = CGFloat(clamp((2.2 - t) * 4, 0, 1)), w = max(520, CGFloat(g.popup.count) * 30 + 200)
+            strip(140, 108, w, out(t / 0.22), panel.withAlphaComponent(0.78 * a))
+            cyan.withAlphaComponent(a).setFill(); let lw = w * 0.5 * out((t - 0.05) / 0.35); NSRect(x: W / 2 - lw / 2, y: 248, width: lw, height: 3).fill()
+            letters(g.popup.uppercased(), W / 2, 198, 36, t: t - 0.05, align: 0.5, step: 0.016, alpha: a)
+            let n = Int(Float(g.popupPts) * Float(out((t - 0.12) / 0.5))) / 10 * 10, num = fmtNum(n), many = r.comboCount > 1
+            text(num, W / 2 - (many ? 20 : 0), 143, 48, .systemYellow, align: many ? 1 : 0.5, alpha: a * out((t - 0.1) / 0.1))
+            if many { slam("×\(r.multiplier)", W / 2 + 10, 143, 52, orange, t: t - 0.45, align: 0, from: 2.4, alpha: a) }
+        }
+        if g.bannerT < 1.7 {
+            let t = g.bannerT, x = t > 1.45 ? out((t - 1.45) / 0.25) : 0
+            strip(568, 86, CGFloat(g.banner.count) * 44 + 360, out(t / 0.18) * (1 - x), panel)
+            letters(g.banner, W / 2 + x * 300, 578, 60, (g.banner.hasPrefix("PERFEKT") || g.banner.hasPrefix("PERFECT")) ? green : orange, t: t, align: 0.5, step: 0.012, alpha: 1 - x)
+        }
+        // Combo-Uhr
+        if r.comboCount > 0 {
+            let c = NSPoint(x: W / 2 - 92, y: 846), f = CGFloat(clamp(r.comboTimer / Rider.comboTime, 0, 1))
+            panel.setFill(); NSBezierPath(ovalIn: NSRect(x: c.x - 24, y: c.y - 24, width: 48, height: 48)).fill()
+            let p = NSBezierPath(); p.move(to: c); p.appendArc(withCenter: c, radius: 19, startAngle: 90, endAngle: 90 + 359.9 * f); p.close(); (f < 0.35 ? orange : cyan).setFill(); p.fill()
+            text("×\(r.multiplier)", W / 2 - 58, 820, 46, orange); text(fmtNum(r.comboPts), W / 2 + 22, 828, 32)
+        }
+        // Laufender Flug: Punkte zählen live, Sterne kommen dazu
+        if r.mode == .air && r.airTime > 0.5 && r.airPoints > 150 {
+            let n = r.airPoints, stars = min(5, n / 2200), hot = stars >= 4 ? orange : stars >= 2 ? NSColor.systemYellow : .white
+            text(fmtNum(n), W / 2, 742, 54, hot, align: 0.5)
+            for i in 0..<stars { text("★", W / 2 + (CGFloat(i) - CGFloat(stars - 1) / 2) * 46, 706, 34, hot, align: 0.5, italic: false) }
+            if r.style > 60 { text(tr("SPÄTE DREHUNG", "LATE SPIN") + "  +\(Int(r.style) / 10 * 10)", W / 2, 672, 25, green, align: 0.5) }
+        }
+    }
+    private func results(_ g: Game) {
+        let t = g.phaseT, k = out(t / 0.35)
+        slab(W / 2 - 380 * k, 230, 700 * k, 450, NSColor(srgbRed: 0.02, green: 0.05, blue: 0.11, alpha: 0.9))
+        slam(g.finalPlace == 1 ? tr("SIEG!", "VICTORY!") : tr("PLATZ", "PLACE") + " \(g.finalPlace)", W / 2, 555, 100, orange, t: t - 0.3)
+        cyan.setFill(); let lw = 520 * out((t - 0.55) / 0.4); NSRect(x: W / 2 + 20 - lw / 2, y: 545, width: lw, height: 4).fill()
+        let rows = [(tr("Zeit", "Time"), fmtTime(g.clock) + (g.newRecord ? tr("  Rekord!", "  Record!") : "")), (tr("Punkte", "Score"), fmtNum(Int(Float(g.player.score) * Float(out((t - 0.9) / 1.0))))), ("Tricks", "\(g.player.tricksLanded)"),
+                    (tr("Perfekte Landungen", "Perfect landings"), "\(g.player.perfects)"), (tr("Längster Flug", "Longest air"), dec(g.player.bestAir) + " s"), (tr("Stürze", "Crashes"), "\(g.player.crashes)")]
+        for (i, r) in rows.enumerated() {
+            let y = 494 - CGFloat(i) * 40, u = out((t - 0.7 - Float(i) * 0.1) / 0.3)
+            text(r.0, W / 2 - 230 - (1 - u) * 80, y, 27, cyan, alpha: u); text(r.1, W / 2 + 270 + (1 - u) * 80, y, 27, align: 1, alpha: u)
+        }
+        text(g.demoMode ? tr("GLEICH GEHT ES WEITER", "NEXT TRACK COMING UP") : tr("ENTER – WEITER", "ENTER – CONTINUE"), W / 2, 244, 25, align: 0.5, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
+    }
+}

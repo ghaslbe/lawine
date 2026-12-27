@@ -1,0 +1,9 @@
+.build/
+*.app
+.DS_Store
+# Videos, eigene Musik und Rohdaten bleiben lokal
+*.mov
+*.mp4
+*.mp3
+mp3/
+audio/raw/
