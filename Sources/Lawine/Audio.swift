@@ -152,8 +152,8 @@ final class Audio {
         s.pointee.carve = ramp("glide", glide * 0.4 * (1 - 0.85 * r.ice)) && ramp("carve", carve * 0.6 * (1 - 0.7 * r.ice)) ? 0 : glide * (0.25 + abs(r.steerS) * 0.8)
         // Eis: Kante kratzt, beim Lenken deutlich härter, dazu unregelmäßiges Knirschen
         let grit = 0.75 + 0.25 * sin(g.time * 23) * sin(g.time * 9.1 + 1)
-        let scrape = glide * r.ice * (0.45 + 0.55 * smooth(0.1, 0.8, abs(r.steerS))) * grit
-        if !ramp("ice", scrape * 0.85, 0.4) { _ = ramp("carve", max(carve * 0.6, scrape * 0.5)) }
+        let scrape = glide * r.ice * (0.7 + 0.3 * smooth(0.1, 0.8, abs(r.steerS))) * grit
+        if !ramp("ice", scrape, 0.4) { _ = ramp("carve", max(carve * 0.6, scrape * 0.5)) }
         s.pointee.grind = ramp("grind", grind * 0.6, 0.35) ? 0 : grind
         s.pointee.boost = ramp("boost", max(boost * 0.5, glide * r.ice * 0.22)) ? 0 : boost
         // Publikum an Start, Ziel und großen Schanzen
