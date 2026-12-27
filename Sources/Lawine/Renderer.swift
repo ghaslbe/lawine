@@ -160,7 +160,9 @@ final class Renderer {
             e.drawIndexedPrimitives(type: .triangle, indexCount: f.list.fig.i.count, indexType: .uint32, indexBuffer: db, indexBufferOffset: fi)
         }
         let dc = -flat.eye.z, back = flat.target.z - flat.eye.z > 0.3 * simd_length(flat.target - flat.eye), curvy = !path.turns.isEmpty
-        let vp = u.viewProj.transpose, planes = [vp.columns.3 + vp.columns.0, vp.columns.3 - vp.columns.0, vp.columns.3 + vp.columns.1, vp.columns.3 - vp.columns.1].map { $0 / simd_length(V3($0.x, $0.y, $0.z)) }
+        let vp = u.viewProj.transpose, r0: V4 = vp.columns.0, r1: V4 = vp.columns.1, r3: V4 = vp.columns.3
+        let raw: [V4] = [r3 + r0, r3 - r0, r3 + r1, r3 - r1]
+        let planes: [V4] = raw.map { (p: V4) -> V4 in p / simd_length(V3(p.x, p.y, p.z)) }
         func seen(_ b: V4) -> Bool { planes.allSatisfy { simd_dot($0, V4(b.x, b.y, b.z, 1)) > -b.w } }
         let cb = queue.makeCommandBuffer()!
 

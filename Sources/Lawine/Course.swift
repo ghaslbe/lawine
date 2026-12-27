@@ -85,10 +85,14 @@ final class Course {
     /// Verteilt 90°- und 180°-Kurven auf alle freien Abschnitte; kein Streckenteil darf einem anderen zu nahe kommen
     private func layout() {
         var g = RNG(track.seed &* 653 &+ 11), ends: [(Float, Float)] = [(-300, 200), (length - 260, length + 900)]
-        ends += track.shortcuts.map { ($0.a - 30, $0.b + 30) } + track.esses.map { ($0.a - 30, $0.b + 40) } + track.drops.map { ($0 - 25, $0 + 90) } + track.rivers.map { ($0.d - 80, $0.d + 70) }
+        for s in track.shortcuts { ends.append((s.a - 30, s.b + 30)) }
+        for e in track.esses { ends.append((e.a - 30, e.b + 40)) }
+        for d in track.drops { ends.append((d - 25, d + 90)) }
+        for r in track.rivers { ends.append((r.d - 80, r.d + 70)) }
         for i in 0..<track.caveN {        // Platz für Höhlen freihalten
-            let want = length * (track.caveN == 1 ? 0.5 : i == 0 ? 0.25 : 0.72)
-            let free = stride(from: length * 0.15, to: length * 0.86, by: 10).filter { a in !ends.contains { a - 45 < $0.1 && a + track.caveLen + 40 > $0.0 } }
+            let share: Float = track.caveN == 1 ? 0.5 : (i == 0 ? 0.25 : 0.72), want = length * share, need = track.caveLen + 40
+            var free: [Float] = []
+            for a in stride(from: length * 0.15, to: length * 0.86, by: 10) where !ends.contains(where: { (e: (Float, Float)) -> Bool in a - 45 < e.1 && a + need > e.0 }) { free.append(a) }
             if let a = free.min(by: { abs($0 - want) < abs($1 - want) }) { caveSpots.append(a); ends.append((a - 45, a + track.caveLen + 25)) }
         }
         var turns: [Turn] = [], d: Float = 200, sum: Float = 0, last: Float = g.next() < 0.5 ? 1 : -1, skipped = 0, hair = g.next() < track.hairpins

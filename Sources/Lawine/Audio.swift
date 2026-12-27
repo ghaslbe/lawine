@@ -198,7 +198,8 @@ final class Audio {
         var heat: Float = 0
         for p in g.course.lava where r.d > p.d0 - 30 && r.d < p.d1 + 30 { heat = max(heat, 0.45 + 0.55 * g.cave) }
         _ = ramp("lava", live ? q * heat : 0, 0.05)
-        let river = g.course.track.rivers.map { max(0, 1 - abs($0.d - r.d) / 130) }.max() ?? 0
+        var river: Float = 0
+        for w in g.course.track.rivers { let far: Float = abs(w.d - r.d) / 130; river = max(river, 1 - far) }
         _ = ramp("wasser", live ? q * river * river * 1.5 : 0, 0.08); _ = ramp("pulver", glide * r.powder * 0.8)
         // Publikum an Start, Ziel und großen Schanzen
         let spots = [Float(50), g.course.length] + g.course.kickers.filter { $0.h > 4.5 && !$0.alt }.map(\.d)

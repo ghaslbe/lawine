@@ -95,7 +95,7 @@ final class Rider {
 
     /// Bewegung in der gebogenen Welt: die Strecke dreht sich unter dem Fahrer weg. follow < 1: im Flug zieht es ihn mit in die Kurve
     private func move(_ dt: Float, _ follow: Float = 1) {
-        let sp = speed; if sp > 57 { vel *= 1 - (sp - 57) / sp * min(1, 3 * dt) }      // Ausreißer über 205 km/h einfangen
+        let sp = speed; if sp > 57 { let over: Float = (sp - 57) / sp, f: Float = 1 - over * min(1, 3 * dt); vel *= f }      // Ausreißer über 205 km/h einfangen
         let k = course.path.kappa(d); guard k != 0 else { pos += vel * dt; return }
         let fwd = -vel.z * dt / max(0.35, 1 - k * pos.x)
         pos.x += vel.x * dt; pos.y += vel.y * dt; pos.z -= fwd; rotate(-k * fwd * follow)
