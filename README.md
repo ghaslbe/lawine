@@ -48,7 +48,7 @@ open Lawine.app
 
 Holding a grab longer, a grab you have not used in this race, and several grabs in one jump all earn extra points.
 
-**Controller** (for example a PS4 controller, paired over Bluetooth in System Settings): left stick to steer, spin and flip, Cross to jump, L1 R1 L2 R2 for grabs (two together for more), Square to boost and, with a grab, uber tricks, Triangle to reset, Options to pause. Not yet tested with real hardware.
+**Controller** (for example a PS4 controller, paired over Bluetooth in System Settings): left stick to steer, spin and flip, Cross to jump, L1 R1 L2 R2 for grabs (two together for more), Square to boost and, with a grab, uber tricks, Triangle to reset, Options to pause. Tested with a DualShock 4.
 
 **Your own music:** put audio files into a folder named `mp3` next to `Lawine.app` and pick them in the menu with T.
 
@@ -93,6 +93,6 @@ Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder 
 | R / P / M / N | Zurück auf die Piste, Pause, Musik an/aus, nächstes Lied |
 | T / G | Im Menü: Musik wählen, Sprache wechseln |
 
-PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, Options macht Pause. Noch nicht mit echtem Gerät getestet.
+PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, Options macht Pause. Getestet mit einem DualShock 4.
 
 Eigene Musik: Dateien in einen Ordner `mp3` neben `Lawine.app` legen und im Menü mit T auswählen.
