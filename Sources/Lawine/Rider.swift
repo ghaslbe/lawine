@@ -231,7 +231,8 @@ final class Rider {
             var c = course.center(ld), w = course.halfW(ld) - 4
             if let a = course.altCenter(ld), abs(lx - a) < abs(lx - c) { c = a; w = 3.5 }
             let miss = lx - clamp(lx, c - w, c + w)
-            vel.x -= clamp(miss / max(tti, 0.4) * 1.6, -9, 9) * dt
+            let lim: Float = abs(miss) > 6 ? 17 : 9            // weit daneben: kräftiger zurückholen
+            vel.x -= clamp(miss / max(tti, 0.4) * 1.6, -lim, lim) * dt
         }
 
         let ctl: Float = airTime > 0.08 ? 1 : 0
@@ -446,7 +447,7 @@ final class Rider {
         let a = simd_length(crashSpin)
         if a > 0.01 { q = simd_normalize(q * Quat(angle: a * dt, axis: crashSpin / a)) }
         if crashT > 1.7 {
-            if course.offTrack(pos.x, d) > 5 { place(d: d, speed: 10) } else {
+            if course.offTrack(pos.x, d) > 0.5 { place(d: d, speed: 10) } else {
                 switchStance = false; mode = .ground
                 pos.y = course.terrain(pos.x, d)
                 normal = course.normal(pos.x, d, kicker: -1)

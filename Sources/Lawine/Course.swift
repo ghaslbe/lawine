@@ -239,6 +239,16 @@ final class Course {
             else { ice.append(Ice(d0: d, d1: d + l, u: 0, w: g.range(2.4, 3.4), edge: side)) }
             i += 1; d += l * 0.6 + g.range(35, 85) * (index == 2 ? 0.6 : 1)
         }
+        // kein Eis unter Schanzen: davor enden oder dahinter beginnen
+        ice = ice.compactMap { p in
+            var p = p
+            for k in kickers {
+                let lo = k.d - k.len - 1, hi = k.d + 14
+                guard p.d1 > lo, p.d0 < hi, abs(kickerX(k, k.d) - iceX(p, k.d)) < k.halfW + p.w + 0.5 else { continue }
+                if lo - p.d0 > p.d1 - hi { p.d1 = lo } else { p.d0 = hi }
+            }
+            return p.d1 - p.d0 >= 24 ? p : nil
+        }
     }
     func iceX(_ p: Ice, _ d: Float) -> Float {
         p.edge != 0 ? center(d) + p.edge * (halfW(d) - 0.6) : center(d) + p.u + 1.6 * sin(d / 19 + p.d0)

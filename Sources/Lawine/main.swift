@@ -51,6 +51,7 @@ if args.contains("--icetest") {
                 v.append(r.speed * 3.6)
             }
             gain.append(v[0] - v[1])
+            if v[0] - v[1] < 3 { print("  schwach: \(Track.all[ti].name) d=\(Int(p.d0))-\(Int(p.d1)) Rand \(p.edge) mit \(Int(v[0])) ohne \(Int(v[1])), Schanze im Weg: \(c.kickers.contains { $0.d > p.d0 && $0.d - $0.len < p.d1 && abs(c.kickerX($0, $0.d) - c.iceX(p, $0.d)) < $0.halfW + 1 }), Bande: \(c.fenceSide((p.d0 + p.d1) / 2))") }
         }
         print("\(Track.all[ti].name): \(c.ice.count) Eisflächen, Tempogewinn \(Int(gain.min() ?? 0)) bis \(Int(gain.max() ?? 0)) km/h")
     }
@@ -61,7 +62,7 @@ if args.contains("--selftest") {
     let g = Game(track: Int(arg("--track") ?? "0")!); g.autoplay = true; g.start()
     var tricks = 0, rails = 0, letters = 0, vmax: Float = 0, air: Float = 0, lastCrash = 0
     g.onEvent = { e in
-        switch e { case .trick(let n, let p): tricks += 1; print(String(format: "%6.1fs  d=%4.0f  %@ (%d)", g.clock, g.player.d, n, p)); case .railOn: rails += 1; case .letter: letters += 1; default: break }
+        switch e { case .trick(let n, let p): tricks += 1; print(String(format: "%6.1fs  d=%4.0f  %@ (%d)", g.clock, g.player.d, n, p)); case .railOn: rails += 1; case .letter: letters += 1; case .crash: print("  STURZ d=\(Int(g.player.d)) quer=\(g.player.pos.x - g.course.center(g.player.d)) halbeBreite=\(g.course.halfW(g.player.d)) km/h=\(Int(g.player.speed * 3.6)) Abkürzung=\(g.course.altCenter(g.player.d) != nil) Eis=\(g.player.ice)"); default: break }
     }
     while g.phase != .finished && g.clock < 300 {
         g.update(1 / 60); vmax = max(vmax, g.player.speed); if g.player.mode == .air { air += 1 / 60 }
@@ -228,6 +229,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for i in 0..<6 { key(0.5 + Double(i) * 0.4, 17, true); key(0.55 + Double(i) * 0.4, 17, false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + Double(i) * 0.4) { [self] in print("  T:", view.audio.status) } }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { UserDefaults.standard.set(old, forKey: "musik"); exit(0) }; return
+        }
+        if args.contains("--langtest") {      // G schaltet um und wieder zurück, gespeicherte Wahl bleibt erhalten
+            let old = UserDefaults.standard.string(forKey: "sprache")
+            for i in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6 + Double(i) * 0.6) { [self] in print("  Sprache:", Language.english ? "en" : "de", view.game.course.track.name, "|", NSApp.mainMenu?.items.first?.submenu?.items.last?.title ?? "-") }
+                if i < 2 { key(0.8 + Double(i) * 0.6, 5, true); key(0.85 + Double(i) * 0.6, 5, false) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { UserDefaults.standard.set(old, forKey: "sprache"); exit(0) }; return
         }
         if args.contains("--demotest") {
             view.game.idle = Game.demoDelay - 1
