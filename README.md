@@ -79,9 +79,9 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 - `--icetest`: speed gained on each ice patch
 - `--shots <folder> --track 0-3 --mood 0-3 --at 5,12`: renders images
 
-Music and sound effects were generated with Stable Audio 3 (`tools/gen_audio.py`, `tools/prep_audio.sh`); see the [Stability AI license](https://stability.ai/license) for the model's terms.
+Music and sound effects were generated with Stable Audio 3; see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
-The announcer is an AI-generated voice (Qwen3-TTS, `tools/gen_voice.py`).
+The announcer is an AI-generated voice (Qwen3-TTS).
 
 Inspired by the arcade snowboarding games of the early 2000s. This is an independent hobby project, not affiliated with any publisher, and contains no assets from other games. Written together with [Claude Code](https://claude.com/claude-code).
 

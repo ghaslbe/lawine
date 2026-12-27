@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// Musik und Effekte liegen als Dateien in "audio" (siehe tools/gen_audio.py); fehlen sie, springt ein Synthesizer ein.
+/// Musik und Effekte liegen als Dateien in "audio"; fehlen sie, springt ein Synthesizer ein.
 /// Eigene Lieder aus dem Ordner "mp3" neben der App kommen ans Ende der Abspielliste.
 final class Audio {
     struct Voice { var on = false, t: Float = 0, dur: Float = 0, f0: Float = 0, f1: Float = 0, noise: Float = 0, amp: Float = 0, ph: Float = 0 }
