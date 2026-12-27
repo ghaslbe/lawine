@@ -15,6 +15,7 @@
 - Four tracks (2.7 to 4.2 km) with kickers, cliffs, rails, shortcuts and blue ice that makes you faster
 - Glowing ice caves you can ride through, or over the roof
 - Controller support with rumble
+- An announcer calls out your tricks when you land them
 - Four lighting moods, from alpine morning to polar night with northern lights
 - Spins, flips, grabs, grinds, combos and uber tricks. Six uber tricks spell L-A-W-I-N-E and unlock endless boost
 - Three AI opponents
@@ -47,6 +48,7 @@ open Lawine.app
 | Shift | Boost |
 | J K L I | Four grabs, two keys together for six more; with Shift and a full bar: uber tricks |
 | R / P / M / N | Back on track, pause, music on/off, next song |
+| V | Trick announcer on/off |
 | T / G | In the menu: choose music, switch language |
 
 Holding a grab longer, a grab you have not used in this race, and several grabs in one jump all earn extra points.
@@ -79,6 +81,8 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
 Music and sound effects were generated with Stable Audio 3 (`tools/gen_audio.py`, `tools/prep_audio.sh`); see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
+The announcer is an AI-generated voice (Qwen3-TTS, `tools/gen_voice.py`).
+
 Inspired by the arcade snowboarding games of the early 2000s. This is an independent hobby project, not affiliated with any publisher, and contains no assets from other games. Written together with [Claude Code](https://claude.com/claude-code).
 
 ## Deutsch
@@ -96,6 +100,7 @@ Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder 
 | Shift | Boost |
 | J K L I | Vier Grabs, zwei Tasten zusammen ergeben sechs weitere; mit Shift und voller Leiste Über-Tricks |
 | R / P / M / N | Zurück auf die Piste, Pause, Musik an/aus, nächstes Lied |
+| V | Ansager an/aus |
 | T / G | Im Menü: Musik wählen, Sprache wechseln |
 
 PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, Options macht Pause. Getestet mit einem DualShock 4.

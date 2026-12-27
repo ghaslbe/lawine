@@ -153,7 +153,7 @@ final class HUD {
                    (tr("Quadrat", "Square"), tr("Boost   ·   mit Grab: Über-Trick bei voller Leiste", "Boost   ·   with a grab: uber trick when the bar is full")),
                    (tr("Dreieck", "Triangle"), tr("Zurück auf die Piste   ·   Options: Pause", "Back on track   ·   Options: pause"))]
         let k = g.padConnected ? pad : [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
-                 ("Shift", tr("Boost   ·   J K L I: Grabs, je zwei zusammen: weitere Griffe   ·   Shift + Grab: Über-Trick", "Boost   ·   J K L I: grabs, two together: more grabs   ·   Shift + grab: uber trick")), ("R P M N G", tr("Zurücksetzen, Pause, Musik an/aus, nächstes Lied, Sprache: English", "Reset, pause, music on/off, next song, language: Deutsch"))]
+                 ("Shift", tr("Boost   ·   J K L I: Grabs, je zwei zusammen: weitere Griffe   ·   Shift + Grab: Über-Trick", "Boost   ·   J K L I: grabs, two together: more grabs   ·   Shift + grab: uber trick")), ("R P M N V G", tr("   Zurücksetzen, Pause, Musik, nächstes Lied, Ansager an/aus, Sprache: English", "   Reset, pause, music, next song, announcer on/off, language: Deutsch"))]
         for (i, r) in k.enumerated() {
             let yy = 118 - CGFloat(i) * 28, u = out((t - 1.8 - Float(i) * 0.06) / 0.3), dx = -(1 - u) * 60
             text(r.0, 90 + dx, yy, 17, cyan, italic: false, alpha: u); text(r.1, 205 + dx, yy, 17, italic: false, alpha: u)

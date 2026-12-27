@@ -211,7 +211,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let snd = [Bundle.main.resourceURL?.appendingPathComponent("audio"), cwd.deletingLastPathComponent().appendingPathComponent("audio")].compactMap { $0 }
         audio = Audio(audioDir: snd.first { FileManager.default.fileExists(atPath: $0.path) }, musicDir: [app, cwd].first { FileManager.default.fileExists(atPath: $0.path) })
         game.musicName = audio.musicName
-        game.onEvent = { [weak self] e in guard let self else { return }; self.audio.event(e); self.rumble.event(e, self.game) }; game.onBeep = { [weak self] in self?.audio.beep($0) }
+        game.onEvent = { [weak self] e in guard let self else { return }; self.audio.event(e); if case .trick = e { self.audio.say(self.game.player.call) }; self.rumble.event(e, self.game) }; game.onBeep = { [weak self] in self?.audio.beep($0) }
     }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with e: NSEvent) {
@@ -225,6 +225,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case 53, 35: game.pause()
         case 15: game.respawn()
         case 46: audio.music.toggle()
+        case 9: audio.voice.toggle()
         case 45: audio.nextTrack(); game.musicName = audio.musicName; game.musicT = 0
         case 17 where game.phase == .title: audio.chooseMusic(e.modifierFlags.contains(.shift) ? -1 : 1); game.musicName = audio.musicName; game.musicT = 0
         case 5 where game.phase == .title: Language.toggle(); game.musicName = audio.musicName; game.moodT = 0; game.trackT = 0; game.musicT = 0; NSApp.mainMenu = (NSApp.delegate as? AppDelegate)?.makeMenu()
@@ -317,6 +318,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             func say(_ t: Double, _ s: String) { DispatchQueue.main.asyncAfter(deadline: .now() + t) { [self] in let p = view.game.player; print(s, "Boost:", p.boosting, "Leiste:", p.meter, "km/h:", Int(p.speed * 3.6)) } }
             key(0.3, 36, true); key(0.4, 36, false); say(5, "vorher"); sh(6.5, true); say(8, "gehalten"); sh(9.5, false); say(11.5, "losgelassen")
             DispatchQueue.main.asyncAfter(deadline: .now() + 13) { exit(0) }; return
+        }
+        if args.contains("--voicetest") {      // spricht Beispiele; meldet fehlende Ansagen
+            let a = view.audio!; print("fehlende Ansagen:", a.missingCalls); var t = 0.8
+            for l in [["u1", "s1080", "boost"], ["g6", "b2"], ["g9", "s720", "perfect"]] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { print("  ", l, String(format: "%.1f s", a.say(l))) }; t += 5
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { exit(a.missingCalls.isEmpty ? 0 : 1) }; return
         }
         if args.contains("--musictest") {
             let old = UserDefaults.standard.string(forKey: "musik")

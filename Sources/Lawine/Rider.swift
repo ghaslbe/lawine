@@ -361,9 +361,18 @@ final class Rider {
         if style > 60 { pts += Int(style) }
         if perfectNow { pts += pts / 4 }
         if !ubersDone.isEmpty { freeBoost = 5; meter = 1 }     // gelandeter Über-Trick: kurz endloser Boost
+        call = ubersDone.suffix(1).map { "u\($0)" }
+        if let g = held.max(by: { grabBase[$0] < grabBase[$1] }) { call.append("g\(g)") }
+        if flips > 0 { call.append((flipAcc > 0 ? "f" : "b") + "\(min(flips, 3))") }
+        if spins >= 360 { call.append(spins > 2160 ? "insane" : "s\(spins)") }
+        if call.isEmpty && names == ["Big Air"] { call = ["bigair"] }
+        call = Array(call.prefix(2))
+        if !ubersDone.isEmpty { call.append(avalanche ? "endless" : "boost") } else if perfectNow { call.append("perfect") }
         add(names.joined(separator: " + "), pts / 10 * 10)
     }
     static let newGrab = 400
+    /// Ansage zum letzten Trick: höchstens zwei Namen, dazu Boost oder Perfect
+    private(set) var call: [String] = []
     var heldGrabs: [Int] { (1...10).filter { grabTimes[$0] > 0.25 } }
     /// Grundwert + Haltezeit + Bonus für jeden im Rennen neuen Griff; jeder weitere Griff im selben Sprung +50 % auf alles
     var grabPoints: Int {
@@ -445,6 +454,7 @@ final class Rider {
         }
         if end || release {
             if railTime > 0.25 {
+                call = [abs(railYaw) > 0.8 ? "slide" : "grind"]
                 add(abs(railYaw) > 0.8 ? "Boardslide" : "50-50 Grind", 200 + Int(railTime * 600) / 10 * 10)
             }
             railCooldown = 0.45

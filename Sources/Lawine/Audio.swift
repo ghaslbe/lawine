@@ -11,6 +11,9 @@ final class Audio {
     private var next = 0, files: [URL] = [], track = 0, cut: Float = 20000
     private var menuFile: URL?, inMenu = true, token = 0, running = false
     private var loops: [String: AVAudioPlayerNode] = [:], shots: [String: AVAudioPCMBuffer] = [:], pool: [AVAudioPlayerNode] = [], poolNext = 0
+    private var calls: [String: AVAudioPCMBuffer] = [:], talkUntil = Date.distantPast
+    private let speaker = AVAudioPlayerNode(), echo = AVAudioUnitDelay()
+    var voice = UserDefaults.standard.object(forKey: "stimme") as? Bool ?? true { didSet { UserDefaults.standard.set(voice, forKey: "stimme"); if !voice { speaker.stop(); talkUntil = .distantPast } } }
     private let shotFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     private var crowdLevel: Float = 0
     /// Feste Liedwahl aus dem Menü; nil = automatischer Mix
@@ -92,6 +95,12 @@ final class Audio {
         engine.connect(fx, to: hall, format: shotFormat); engine.connect(hall, to: engine.mainMixerNode, format: shotFormat)
         func node() -> AVAudioPlayerNode { let n = AVAudioPlayerNode(); engine.attach(n); engine.connect(n, to: fx, format: shotFormat); return n }
         for n in ["carve", "glide", "ice", "wind", "grind", "boost", "crowd"] where shots[n] != nil { loops[n] = node() }
+        for u in list(audioDir?.appendingPathComponent("voice"), ["m4a", "wav"]) {
+            guard let f = try? AVAudioFile(forReading: u), f.processingFormat == shotFormat, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { continue }
+            calls[u.deletingPathExtension().lastPathComponent] = b
+        }
+        echo.delayTime = 0.27; echo.feedback = 38; echo.wetDryMix = 30; echo.lowPassCutoff = 3200
+        engine.attach(speaker); engine.attach(echo); engine.connect(speaker, to: echo, format: shotFormat); engine.connect(echo, to: fx, format: shotFormat)
         if !shots.isEmpty { pool = (0..<8).map { _ in node() } }
         do { try engine.start() } catch { print("Audio nicht verfügbar:", error); return }
         running = true
@@ -99,7 +108,7 @@ final class Audio {
         pool.forEach { $0.play() }
         player.volume = 0.55
         playCurrent()
-        print("Audio: \(shots.count) Effekte, \(files.count) Lieder")
+        print("Audio: \(shots.count) Effekte, \(files.count) Lieder, \(calls.count) Ansagen")
     }
     private func play(_ u: URL?) {
         guard running, let u else { return }
@@ -123,6 +132,16 @@ final class Audio {
         let p = pool[poolNext]; poolNext = (poolNext + 1) % pool.count
         p.stop(); p.volume = vol; p.scheduleBuffer(b, at: nil); p.play(); return true
     }
+    /// Spricht die Teile nacheinander; ein neuer Trick unterbricht die alte Ansage
+    @discardableResult func say(_ parts: [String]) -> Double {
+        let l = parts.compactMap { calls[$0] }
+        guard running, voice, !l.isEmpty else { return 0 }
+        speaker.stop(); speaker.volume = 1
+        for b in l { speaker.scheduleBuffer(b, at: nil) }
+        speaker.play()
+        let t = l.reduce(0.0) { $0 + Double($1.frameLength) / 44100 }; talkUntil = Date() + t; return t
+    }
+    var missingCalls: [String] { ((1...10).map { "g\($0)" } + (1...4).map { "u\($0)" } + (1...3).flatMap { ["b\($0)", "f\($0)"] } + stride(from: 360, through: 2160, by: 180).map { "s\($0)" } + ["bigair", "slide", "grind", "perfect", "boost", "endless", "insane"]).filter { calls[$0] == nil } }
     private func hit(_ f0: Float, _ f1: Float, _ d: Float, _ n: Float, _ a: Float) { v[next] = Voice(on: true, t: 0, dur: d, f0: f0, f1: f1, noise: n, amp: a); next = (next + 1) % 12 }
     func beep(_ go: Bool) { hit(go ? 880 : 440, go ? 880 : 440, go ? 0.6 : 0.2, 0, 0.3) }
     func event(_ e: GameEvent) {
@@ -142,6 +161,7 @@ final class Audio {
         }
     }
     func update(_ g: Game) {
+        if music { player.volume += ((talkUntil > Date() ? 0.26 : 0.55) - player.volume) * 0.12 }      // Musik macht der Ansage Platz
         hall.wetDryMix += (38 * g.cave - hall.wetDryMix) * 0.15
         let r = g.player, live = g.phase == .race || g.phase == .finished || g.phase == .title
         let q: Float = g.phase == .title ? 0.25 : 1
