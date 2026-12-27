@@ -508,7 +508,7 @@ final class World {
             }
             let e = [t + V3(-3.3, -0.2, 0), t + V3(3.3, -0.2, 0)]
             for (k, a) in prev.enumerated() {
-                let b = e[k]; func at(_ f: Float) -> V3 { a + (b - a) * f - UP * 4 * f * (1 - f) * 2.2 }
+                let b = e[k]; func at(_ f: Float) -> V3 { let sag: Float = 8.8 * f * (1 - f), on: V3 = a + (b - a) * f; return on - UP * sag }
                 for n in 0..<8 { statics.limb(at(Float(n) / 8), at(Float(n + 1) / 8), 0.05, V3(0.06, 0.06, 0.07), 1, caps: false) }
                 let f: Float = k == 0 ? 0.35 : 0.7, h = at(f), col = Self.coats[(i * 2 + k) % 7]
                 statics.limb(h, h - UP * 1.6, 0.05, V3(0.1, 0.1, 0.1), 1, caps: false)

@@ -261,7 +261,8 @@ final class Game {
         orbit += ((show ? 1 : 0) - orbit) * damp(show ? 3 : 5, dt)
         if orbit > 0.02 {
             let side = simd_cross(camDir, UP) * orbitSide, a = 0.5 + r.airTime * 0.5
-            goal = simd_mix(goal, p + side * sin(a) * 6 - camDir * cos(a) * 6 + UP * 0.9, V3(repeating: smooth(0, 1, orbit)))
+            let out: V3 = side * (sin(a) * 6), back: V3 = camDir * (cos(a) * 6), spot: V3 = p + out - back + UP * 0.9
+            goal = simd_mix(goal, spot, V3(repeating: smooth(0, 1, orbit)))
         }
         if phase == .title {
             let a = time * 0.13; goal = p + V3(sin(a) * 6.5, 2.4 + sin(time * 0.2), cos(a) * 6.5)

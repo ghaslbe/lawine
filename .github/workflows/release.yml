@@ -10,7 +10,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: ./build.sh
+      - name: Build
+        run: |
+          set -o pipefail
+          ./build.sh 2>&1 | tee build.log || { grep -E 'error' build.log | sort -u | head -8 | sed 's/^/::error::/'; exit 1; }
       - name: Test
         run: |
           Lawine.app/Contents/MacOS/Lawine --grabtest

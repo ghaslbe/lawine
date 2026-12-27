@@ -141,7 +141,14 @@ final class Audio {
         speaker.play()
         let t = l.reduce(0.0) { $0 + Double($1.frameLength) / 44100 }; talkUntil = Date() + t; return t
     }
-    var missingCalls: [String] { ((1...10).map { "g\($0)" } + (1...4).map { "u\($0)" } + (1...3).flatMap { ["b\($0)", "f\($0)"] } + stride(from: 360, through: 2160, by: 180).map { "s\($0)" } + ["bigair", "slide", "grind", "perfect", "boost", "endless", "insane"]).filter { calls[$0] == nil } }
+    var missingCalls: [String] {
+        var want: [String] = ["bigair", "slide", "grind", "perfect", "boost", "endless", "insane"]
+        for i in 1...10 { want.append("g\(i)") }
+        for i in 1...4 { want.append("u\(i)") }
+        for i in 1...3 { want.append("b\(i)"); want.append("f\(i)") }
+        for i in 2...12 { want.append("s\(i * 180)") }
+        return want.filter { calls[$0] == nil }
+    }
     private func hit(_ f0: Float, _ f1: Float, _ d: Float, _ n: Float, _ a: Float) { v[next] = Voice(on: true, t: 0, dur: d, f0: f0, f1: f1, noise: n, amp: a); next = (next + 1) % 12 }
     func beep(_ go: Bool) { hit(go ? 880 : 440, go ? 880 : 440, go ? 0.6 : 0.2, 0, 0.3) }
     func event(_ e: GameEvent) {
