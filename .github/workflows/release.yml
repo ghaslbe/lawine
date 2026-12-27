@@ -15,6 +15,7 @@ jobs:
         run: |
           Lawine.app/Contents/MacOS/Lawine --grabtest
           Lawine.app/Contents/MacOS/Lawine --solidtest
+          Lawine.app/Contents/MacOS/Lawine --cavetest
       - run: ditto -c -k --keepParent Lawine.app Lawine.zip
       - name: Publish
         env:
