@@ -28,6 +28,9 @@ final class Rumble {
         switch e {
         case .land(let i): pulse(0.25 + i * 0.07, 0.3, 0.14)
         case .sketchy: pulse(0.8, 0.5, 0.3)
+        case .splash: pulse(0.9, 0.2, 0.4)
+        case .shortcut: pulse(0.5, 0.5, 0.2)
+        case .burn: pulse(0.9, 0.8, 0.35)
         case .crash: pulse(1, 0.4, 0.6)
         case .railOn: pulse(0.7, 1, 0.1)
         case .perfect: pulse(0.6, 0.8, 0.22)

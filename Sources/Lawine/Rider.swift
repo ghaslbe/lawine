@@ -10,7 +10,7 @@ struct Controls {
     var uber = false
 }
 enum Mode { case ground, air, rail, crash }
-enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect }
+enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect, burn, splash, shortcut }
 
 /// Griffe: 1-4 mit einer Taste, 5-10 mit zwei Tasten gleichzeitig
 let grabNames = ["", "Indy", "Melon", "Nose Grab", "Tail Grab", "Mute", "Stalefish", "Crail", "Seatbelt", "Truck Driver", "Rocket Air"]
@@ -30,7 +30,7 @@ final class Rider {
     /// Stilbonus: Drehungen kurz vor der Landung sind riskant und zählen extra
     var style: Float = 0
     /// Schwebezeit: am Scheitelpunkt zieht die Schwerkraft schwächer
-    static func airG(_ vy: Float) -> Float { 8.4 + 3.6 * smooth(2, 14, abs(vy)) }
+    static func airG(_ vy: Float) -> Float { 12.2 + 4.6 * smooth(2, 14, abs(vy)) }
     var course: Course
 
     var pos = V3(), prevPos = V3(), vel = V3()
@@ -65,6 +65,8 @@ final class Rider {
     var crashes = 0, bestAir: Float = 0, tricksLanded = 0
     var events: [GameEvent] = []
 
+    /// 0 = Piste, 1 = Tiefschnee
+    private(set) var powder: Float = 0
     var speed: Float { simd_length(vel) }
     var d: Float { -pos.z }
     var avalanche: Bool { letters >= uberWord.count }
@@ -91,6 +93,30 @@ final class Rider {
         basisQuat(forward: yawDir(heading + (switchStance ? .pi : 0)), up: normal)
     }
 
+    /// Bewegung in der gebogenen Welt: die Strecke dreht sich unter dem Fahrer weg. follow < 1: im Flug zieht es ihn mit in die Kurve
+    private func move(_ dt: Float, _ follow: Float = 1) {
+        let sp = speed; if sp > 57 { vel *= 1 - (sp - 57) / sp * min(1, 3 * dt) }      // Ausreißer über 205 km/h einfangen
+        let k = course.path.kappa(d); guard k != 0 else { pos += vel * dt; return }
+        let fwd = -vel.z * dt / max(0.35, 1 - k * pos.x)
+        pos.x += vel.x * dt; pos.y += vel.y * dt; pos.z -= fwd; rotate(-k * fwd * follow)
+    }
+    private func rotate(_ a: Float) {
+        let r = Quat(angle: -a, axis: UP); heading += a; launchYaw += a; vel = r.act(vel); q = simd_normalize(r * q); normal = r.act(normal)
+    }
+    /// Wechsel auf einen anderen Streckenteil (Querfeldein zwischen zwei Kehren)
+    private(set) var warp = (n: 0, from: Float(0), to: Float(0), turn: Float(0))
+    private var stuck: Float = 0, lastCrash: Float = -999
+    private func crossOver(_ dt: Float) {
+        let s: Float = pos.x < 0 ? -1 : 1, L = course.path.lim(d, s)
+        guard L < Path.far, abs(pos.x) > L else { return }
+        let was = d, w = course.path.unbend(course.path.bend(pos), near: course.path.mate(d, s))
+        guard abs(w.d - was) > 12 else { pos.x = s * (L - 0.2); return }
+        let L2 = course.path.lim(w.d, w.x) - 0.3, a = course.path.theta(was) - course.path.theta(w.d)
+        pos = V3(clamp(w.x, -L2, L2), pos.y, -w.d); rotate(a); prevPos = pos - vel * dt
+        if mode == .ground { pos.y = course.terrain(pos.x, d) }
+        warp = (warp.n + 1, was, w.d, a); if w.d - was > 70 { events.append(.shortcut) }
+    }
+
     func step(_ dt: Float, _ c: Controls) {
         prevPos = pos
         steerS += (c.steer - steerS) * damp(9, dt)
@@ -113,7 +139,7 @@ final class Rider {
         // Höhle: Wände leiten ab, die Decke bremst nur nach oben
         if mode != .rail, course.nearCave(d, 0), !course.onRoof(pos.x, d, pos.y) {
             let cx = course.center(d), o = pos.x - cx, lim = course.caveR(d) - 0.9
-            if abs(o) > lim && abs(o) < lim + 14 {
+            if abs(o) > lim && abs(o) < lim + 3 {
                 let s: Float = o < 0 ? -1 : 1, ch = course.heading(d), out = V3(cos(ch), 0, sin(ch)) * s, vn = simd_dot(vel, out)
                 pos.x = cx + s * lim
                 if vn > 0 { vel -= out * vn * 1.2; if vn > 4 { events.append(.land(min(vn, 8))) } }
@@ -122,12 +148,17 @@ final class Rider {
             let top = course.ceiling(pos.x, d) - 1.9
             if mode == .air && pos.y > top { pos.y = max(top, course.terrain(pos.x, d)); vel.y = min(vel.y, -1) }
         }
+        if let w = course.track.rivers.first(where: { abs(d - $0.d) < 14 }), pos.y < course.waterY(w, pos.x) + 0.4 {      // Platsch: am anderen Ufer geht es weiter
+            crashes += 1; comboPts = 0; comboCount = 0; events.append(.splash); place(d: w.d + 14, speed: 14); return
+        }
+        powder += ((mode == .ground && onSnow ? course.powderAt(pos.x, d) : 0) - powder) * damp(9, dt)
         if mode != .ground { ice *= exp(-10 * dt) }
         airBlend += ((mode == .air ? 1 : 0) - airBlend) * damp(9, dt)
         let grabbing = mode == .air && grab > 0 && uber == 0
         grabBlend += ((grabbing ? 1 : 0) - grabBlend) * damp(11, dt)
         uberBlend += ((uber > 0 && !uberReleasing ? 1 : 0) - uberBlend) * damp(12, dt)
 
+        if mode != .rail { crossOver(dt) }
         if mode == .ground {
             comboTimer -= dt
             if comboTimer <= 0 && comboCount > 0 { bankCombo() }
@@ -135,15 +166,25 @@ final class Rider {
         freeBoost = max(0, freeBoost - dt)
         if avalanche { meter = 1; uberReady = true }
         if mode == .ground || mode == .air {
+            // Lava: heiß! Wirft hoch und zurück zur Piste
+            if mode == .ground && !course.lava.isEmpty && course.lavaAt(pos.x, d) > 0.6 {
+                let s: Float = pos.x > course.center(d) ? -1 : 1
+                vel.x = s * 7; vel.y = max(vel.y, 0) + 7.5; vel.z *= 0.85; events.append(.burn); startAir()
+            }
             if let t = course.treeHit(pos) {
                 let away = safeNorm(V3(pos.x - t.pos.x, 0, pos.z - t.pos.z), V3(1, 0, 0))
                 vel = away * min(speed * 0.3, 7) + UP * 3
                 pos += away * 0.4
                 crash()
-            } else if course.offTrack(pos.x, d) > 58 { place(d: d, speed: 12) }
+            } else {
+                let t = course.offTrack(pos.x, d)
+                if course.path.lim(d, pos.x) >= Path.far && t > lerp(58, 105, course.track.open) { place(d: d, speed: 12) }
+                stuck = t > 6 && speed < 4 ? stuck + dt : 0; if stuck > 2 { stuck = 0; place(d: d, speed: 12) }
+            }
         }
     }
 
+    private var onSnow = true
     // MARK: Boden
     private func ground(_ dt: Float, _ c: Controls) {
         if c.jump { charge = min(1, charge + dt / 0.6); prewind += (c.steer - prewind) * damp(3.5, dt) } else { prewind = 0 }
@@ -166,7 +207,7 @@ final class Rider {
         ice += ((iceOn ? course.iceAt(pos.x, d) : 0) - ice) * damp(14, dt)
         let nd = align > -0.2 ? safeNorm(vd + (f - vd) * damp(lerp(3.6, 2.1, ice), dt), f) : vd
         sp -= sp * min(slip, 1) * 0.9 * dt
-        sp -= ((tuck > 0.5 ? 0.0032 : 0.0040) * (1 - 0.45 * ice) * sp * sp + 0.3) * dt
+        sp -= ((tuck > 0.5 ? 0.0032 : 0.0040) * (1 - 0.45 * ice) * (1 + 0.10 * powder) * sp * sp + 0.3) * dt
         if sp < 50 { sp += 5.5 * ice * dt }
         if sp > 44 { sp -= (sp - 44) * 1.1 * dt }        // weiche Obergrenze um 170 km/h
         if c.pitch < -0.3 { sp -= 11 * dt }
@@ -187,7 +228,7 @@ final class Rider {
         }
         if release { doJump(); return }
 
-        pos += vel * dt
+        move(dt)
         let fs = course.fenceSide(d)
         if fs != 0 {
             let over = (pos.x - course.center(d)) * fs - (course.halfW(d) + Course.fenceT - 0.35)
@@ -199,6 +240,11 @@ final class Rider {
             }
         }
         let gr = course.ground(pos.x, d, pos.y)
+        onSnow = gr.kicker == -1
+        if gr.kicker == -3 {      // Brückengeländer
+            let c = course.center(d), lim = course.deckHalf(d) - 0.5, o = pos.x - c
+            if abs(o) > lim { pos.x = c + (o < 0 ? -lim : lim); let ch = course.heading(d), out = V3(cos(ch), 0, sin(ch)) * (o < 0 ? -1 : 1), vn = simd_dot(vel, out); if vn > 0 { vel -= out * vn * 1.2 }; heading = ch + clamp(wrapAngle(heading - ch), -0.1, 0.1) }
+        }
         let n = course.normal(pos.x, d, kicker: gr.kicker)
         let gap = pos.y - gr.h
         // Abheben, wenn der Boden schneller wegfällt, als Schwerkraft + Anpressen erlauben
@@ -231,11 +277,16 @@ final class Rider {
         tti = timeToGround()
         if tti > 2 { events.append(.bigAir) }
     }
+    private var landing = V2()
     func timeToGround() -> Float {
         var p = pos, v = vel, t: Float = 0
+        let h: Float = 0.08; defer { landing = V2(p.x, -p.z) }
         while t < 9 {
-            v.y -= Self.airG(v.y) * 0.08; p += v * 0.08; t += 0.08
-            if p.y <= (course.onRoof(p.x, -p.z, p.y) ? course.roofY(p.x, -p.z) : course.terrain(p.x, -p.z)) { return t }
+            v.y -= Self.airG(v.y) * h; t += h
+            let k = course.path.kappa(-p.z), fwd = -v.z * h / max(0.35, 1 - k * p.x)
+            p += V3(v.x * h, v.y * h, -fwd)
+            if k != 0 { let a = k * fwd * 0.3, c = cos(a), s = sin(a); v = V3(v.x * c + v.z * s, v.y, v.z * c - v.x * s) }
+            if p.y <= (course.onRoof(p.x, -p.z, p.y) ? course.roofY(p.x, -p.z) : course.deck(p.x, -p.z) ?? course.terrain(p.x, -p.z)) { return t }
         }
         return t
     }
@@ -244,14 +295,16 @@ final class Rider {
     private func air(_ dt: Float, _ c: Controls) {
         airTime += dt
         vel.y -= Self.airG(vel.y) * dt
-        pos += vel * dt
+        move(dt, 0.3)
         tti = timeToGround()
         // Flugbahn sanft so biegen, dass die Landung auf der Piste liegt
         if airTime > 0.2 && tti > 0.15 {
-            let lx = pos.x + vel.x * tti, ld = d - vel.z * tti
+            let lx = landing.x, ld = landing.y
             var c = course.center(ld), w = course.halfW(ld) - 4
             if let a = course.altCenter(ld), abs(lx - a) < abs(lx - c) { c = a; w = 3.5 }
-            let miss = lx - clamp(lx, c - w, c + w)
+            if course.nearRiver(ld, 14) { w = course.deckHalf(ld) - 1.5 }
+            let off = course.path.lim(ld, lx) < Path.far && abs(lx - c) > w + 24      // Absicht: hinüber zur nächsten Kehre
+            let miss = off ? 0 : lx - clamp(lx, c - w, c + w)
             let lim: Float = abs(miss) > 6 ? 17 : 9            // weit daneben: kräftiger zurückholen
             vel.x -= clamp(miss / max(tti, 0.4) * 1.6, -lim, lim) * dt
         }
@@ -411,7 +464,7 @@ final class Rider {
             let t = clamp((d + a.z) / 3, 0, 1)
             let p = a + (b - a) * t, dir = simd_normalize(b - a)
             let dy = pos.y - p.y
-            let reach: Float = mode == .air ? 1.25 : 0.7
+            let reach: Float = (mode == .air ? 1.25 : 0.7) + r.r
             guard abs(pos.x - p.x) < reach, dy > -1.15, dy < (mode == .air ? 0.35 : 0.2) else { continue }
             guard mode == .ground || vel.y < dir.y * speed + 3 else { continue }
             guard simd_dot(safeNorm(vel, dir), dir) > 0.7 else { continue }
@@ -475,11 +528,11 @@ final class Rider {
     private func tumble(_ dt: Float) {
         crashT += dt
         vel.y -= Self.g * dt
-        pos += vel * dt
-        let gr = course.ground(pos.x, d, pos.y), h = (gr.kicker == -2 ? gr.h : course.terrain(pos.x, d)) + 0.25
+        move(dt)
+        let gr = course.ground(pos.x, d, pos.y), h = (gr.kicker <= -2 ? gr.h : course.terrain(pos.x, d)) + 0.25
         if pos.y < h {
             pos.y = h
-            let n = course.normal(pos.x, d, kicker: gr.kicker == -2 ? -2 : -1)
+            let n = course.normal(pos.x, d, kicker: gr.kicker <= -2 ? gr.kicker : -1)
             let vn = simd_dot(vel, n)
             if vn < 0 { vel -= n * vn * 1.25 }
             vel *= exp(-1.5 * dt); crashSpin *= exp(-1.8 * dt)
@@ -487,10 +540,11 @@ final class Rider {
         let a = simd_length(crashSpin)
         if a > 0.01 { q = simd_normalize(q * Quat(angle: a * dt, axis: crashSpin / a)) }
         if crashT > 1.7 {
-            if course.offTrack(pos.x, d) > 0.5 { place(d: d, speed: 10) } else {
+            if course.offTrack(pos.x, d) > 0.5 || d - lastCrash < 60 && d >= lastCrash { place(d: d + 6, speed: 12); lastCrash = d } else {
+                lastCrash = d
                 switchStance = false; mode = .ground
                 pos.y = h - 0.25
-                normal = course.normal(pos.x, d, kicker: gr.kicker == -2 ? -2 : -1)
+                normal = course.normal(pos.x, d, kicker: gr.kicker <= -2 ? gr.kicker : -1)
                 heading = course.heading(d)
                 let f = yawDir(heading)
                 vel = safeNorm(f - normal * simd_dot(f, normal), f) * max(10, min(speed, 16))
@@ -512,6 +566,8 @@ struct Autopilot {
             wasAir = false
             let look = d + 10 + r.speed * 0.55
             var tx = r.course.center(look) + lane
+            // im Doppel-S abwechselnd ausfahren und quer durchschneiden
+            let useAlt = r.course.ess(look).map { e in self.useAlt && Int((look - e.a) / (e.period / 2)) % 2 == 1 } ?? self.useAlt
             if useAlt, let a = r.course.altCenter(look) { tx = a }
             for k in r.course.kickers where k.d > d + 4 && k.d - k.len < look + 12 && k.alt == (useAlt && r.course.altCenter(k.d) != nil) {
                 tx = r.course.kickerX(k, min(look, k.d)); break
@@ -519,8 +575,10 @@ struct Autopilot {
             if tx == r.course.center(look) + lane, let p = r.course.ice.first(where: { look > $0.d0 && look < $0.d1 - 6 && (g.s & 3) != UInt64(Int($0.d0) & 3) }) {
                 tx = r.course.iceX(p, look) - p.edge * 1.2            // Eis mitnehmen
             }
+            // Brücke: rechtzeitig in die Mitte
+            if let q = r.course.track.rivers.first(where: { d > $0.d - 75 && d < $0.d + 11 }) { tx = r.course.center(min(look, q.d + 20)) + clamp(lane, -3, 3) }
             let want = atan2(tx - r.pos.x, look - d)
-            c.steer = clamp(wrapAngle(want - r.heading) * 3.5, -1, 1)
+            c.steer = clamp(wrapAngle(want - r.heading) * 3.5 + r.course.path.kappa(d + 4) * r.speed / (2.1 - min(r.speed / 42, 1)), -1, 1)
             c.pitch = 1
             for k in r.course.kickers where k.d > d && k.d - d < 22 && abs(r.pos.x - r.course.kickerX(k, k.d)) < k.halfW + 1 { c.jump = k.d - d > r.speed * 0.03 }
             c.boost = r.meter > 0.6 && !r.uberReady

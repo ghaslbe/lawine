@@ -19,7 +19,7 @@ final class Audio {
     /// Feste Liedwahl aus dem Menü; nil = automatischer Mix
     private var chosen: URL?, musicDir: URL?, ownFiles: [URL] = []
     static let types = ["mp3", "m4a", "wav", "aiff", "aif", "flac"]
-    private static var titles: [String: String] { ["musik1": "Big Beat", "musik2": "Punk Rock", "musik3": "Drum and Bass", "menue": tr("Menü-Groove", "Menu Groove")] }
+    private static var titles: [String: String] { ["musik1": "Big Beat", "musik2": "Punk Rock", "musik3": "Drum and Bass", "musik4": "Industrial Metal", "musik5": "Funk Hip-Hop", "musik6": "Electro House", "musik7": "Ska Punk", "menue": tr("Menü-Groove", "Menu Groove")] }
     var musicName: String {
         guard let c = chosen else { return tr("Automatischer Mix", "Automatic mix") }
         let n = c.deletingPathExtension().lastPathComponent
@@ -94,7 +94,7 @@ final class Audio {
         engine.attach(fx); engine.attach(hall); hall.loadFactoryPreset(.cathedral); hall.wetDryMix = 0
         engine.connect(fx, to: hall, format: shotFormat); engine.connect(hall, to: engine.mainMixerNode, format: shotFormat)
         func node() -> AVAudioPlayerNode { let n = AVAudioPlayerNode(); engine.attach(n); engine.connect(n, to: fx, format: shotFormat); return n }
-        for n in ["carve", "glide", "ice", "wind", "grind", "boost", "crowd"] where shots[n] != nil { loops[n] = node() }
+        for n in ["carve", "glide", "ice", "wind", "grind", "boost", "crowd", "lava", "wasser", "pulver"] where shots[n] != nil { loops[n] = node() }
         for u in list(audioDir?.appendingPathComponent("voice"), ["m4a", "wav"]) {
             guard let f = try? AVAudioFile(forReading: u), f.processingFormat == shotFormat, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { continue }
             calls[u.deletingPathExtension().lastPathComponent] = b
@@ -132,6 +132,13 @@ final class Audio {
         let p = pool[poolNext]; poolNext = (poolNext + 1) % pool.count
         p.stop(); p.volume = vol; p.scheduleBuffer(b, at: nil); p.play(); return true
     }
+    private var lastScream = Date.distantPast
+    /// Jubel in großen Sprüngen, Aufschrei bei Stürzen; nicht pausenlos. Taste V schaltet beides mit dem Ansager ab
+    private func scream(_ kind: String, _ vol: Float) {
+        let l = shots.keys.filter { $0.hasPrefix(kind) }
+        guard voice, let n = l.randomElement(), Date().timeIntervalSince(lastScream) > (kind == "sturz" ? 1.5 : 6) else { return }
+        lastScream = Date(); _ = shot(n, vol)
+    }
     /// Spricht die Teile nacheinander; ein neuer Trick unterbricht die alte Ansage
     @discardableResult func say(_ parts: [String]) -> Double {
         let l = parts.compactMap { calls[$0] }
@@ -155,6 +162,10 @@ final class Audio {
         switch e {
         case .jump(let c): if !shot("jump", 0.25 + 0.25 * c) { hit(160, 420, 0.22, 0.45, 0.25 + 0.15 * c) }
         case .land(let i): if !shot("land", min(1.3, 0.5 + i * 0.05)) { hit(110, 45, 0.3, 0.6, min(0.8, 0.25 + i * 0.03)) }
+        case .shortcut: scream("schrei", 0.6); _ = shot("uber", 0.4)
+        case .splash: _ = shot("land", 1.3); scream("sturz", 0.7)
+        case .bigAir: scream("schrei", 0.6)
+        case .burn: scream("sturz", 0.8); _ = shot("boost", 0.9); _ = shot("land", 1)
         case .sketchy: if !shot("land", 1.2) { hit(150, 60, 0.4, 0.7, 0.6) }
         case .crash: if !shot("crash", 0.75) { hit(90, 30, 0.8, 0.75, 0.95) }
         case .trick(_, let p): if !shot("trick", p > 2500 ? 0.4 : 0.25) { hit(620, p > 2500 ? 1400 : 980, 0.25, 0, 0.16) }
@@ -183,6 +194,12 @@ final class Audio {
         if !ramp("ice", scrape, 0.4) { _ = ramp("carve", max(carve * 0.6, scrape * 0.5)) }
         s.pointee.grind = ramp("grind", grind * 0.6, 0.35) ? 0 : grind
         s.pointee.boost = ramp("boost", max(boost * 0.5, glide * r.ice * 0.22)) ? 0 : boost
+        // Lava brodelt, in der Höhle von allen Seiten
+        var heat: Float = 0
+        for p in g.course.lava where r.d > p.d0 - 30 && r.d < p.d1 + 30 { heat = max(heat, 0.45 + 0.55 * g.cave) }
+        _ = ramp("lava", live ? q * heat : 0, 0.05)
+        let river = g.course.track.rivers.map { max(0, 1 - abs($0.d - r.d) / 130) }.max() ?? 0
+        _ = ramp("wasser", live ? q * river * river * 1.5 : 0, 0.08); _ = ramp("pulver", glide * r.powder * 0.8)
         // Publikum an Start, Ziel und großen Schanzen
         let spots = [Float(50), g.course.length] + g.course.kickers.filter { $0.h > 4.5 && !$0.alt }.map(\.d)
         let near = spots.map { max(0, 1 - abs($0 - r.d) / ($0 < 100 || $0 >= g.course.length ? 110 : 50)) }.max() ?? 0

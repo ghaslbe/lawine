@@ -6,7 +6,7 @@ struct TV { var p: V4; var n: V4; var c = V4(); var e = V4() }
 struct Part { var ps: V4; var c: V4 }
 enum Prim: Int, CaseIterable { case box, sphere, cyl, cone, tree, gem, rock }
 
-/// Materialcode in color.w: 1 matt, 2 verschneit, 3 leuchtend, 4 Eis, 5 Fels, 6 Schneehaube
+/// Materialcode in color.w: 1 matt, 2 verschneit, 3 leuchtend, 4 Eis, 5 Fels, 6 Schneehaube, 7 Lava
 struct DrawList {
     var fig = FigMesh()
     var l = [[Inst]](repeating: [], count: Prim.allCases.count)
@@ -102,6 +102,10 @@ struct Mood {
              top: V3(0.008, 0.016, 0.06), hor: V3(0.045, 0.085, 0.19), night: 1, fog: 0.0009, aurora: 1),
         Mood(de: "Goldstunde", en: "Golden Hour", sun: V3(0.62, 0.46, -0.45), sunCol: V3(1.45, 0.95, 0.47), sky: V3(0.21, 0.23, 0.34), ground: V3(0.27, 0.23, 0.22),
              top: V3(0.36, 0.42, 0.56), hor: V3(0.96, 0.80, 0.56), fog: 0.0015),
+        Mood(de: "Glutnacht", en: "Ember Night", sun: V3(-0.45, 0.42, -0.6), sunCol: V3(0.95, 0.42, 0.26), sky: V3(0.17, 0.085, 0.10), ground: V3(0.24, 0.075, 0.03),
+             top: V3(0.035, 0.012, 0.03), hor: V3(0.42, 0.10, 0.035), night: 0.6, fog: 0.0013),
+        Mood(de: "Blaue Stunde", en: "Blue Hour", sun: V3(0.7, 0.24, -0.55), sunCol: V3(1.25, 0.55, 0.62), sky: V3(0.15, 0.19, 0.42), ground: V3(0.12, 0.11, 0.24),
+             top: V3(0.03, 0.05, 0.24), hor: V3(0.72, 0.36, 0.52), night: 0.35, fog: 0.0011),
     ]
 }
 
@@ -111,14 +115,16 @@ final class World {
     var tv: [TV] = [], ti: [UInt32] = []
     var chunks: [(d0: Float, d1: Float, start: Int, count: Int)] = []
     var statics = DrawList()
-    var lamps: [V3] = [], chimneys: [V3] = []
+    var lamps: [V3] = [], chimneys: [V3] = [], fires: [V3] = []
+    private var hot: Bool { course.track.theme == .lava }
     var mv: [TV] = [], mi: [UInt32] = []
     private var g = RNG(77)
+    var dice = RNG(4242)
     private var L: Float { course.length }
 
     init(_ c: Course) {
         course = c
-        terrain(); kickers(); caves(); mountains(); props()
+        terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers()
         for i in statics.l.indices { statics.l[i].sort { $0.m.columns.3.z > $1.m.columns.3.z } }
     }
 
@@ -133,8 +139,8 @@ final class World {
             DispatchQueue.concurrentPerform(iterations: rows) { r in
                 let d = d0 + Float(r) * step, cx = c.center(d)
                 for i in 0..<nc {
-                    let x = cx + us[i], h = c.terrain(x, d)
-                    b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: premul(c.paint(x, d)), e: V4(c.iceAt(x, d), self.caveDepth(x, d), 0, 0))
+                    let x = clamp(cx + us[i], -c.path.lim(d, -1) - 0.8, c.path.lim(d, 1) + 0.8), over = abs(cx + us[i] - x) > 2.5, h = c.terrain(x, d) - (over ? 16 : 0)      // Schürze: schließt Nähte zum Nachbarhang
+                    b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: premul(c.paint(x, d)), e: V4(c.iceAt(x, d), self.caveDepth(x, d), c.lavaAt(x, d), -c.gorge(x, d)))
                 }
             }
         }
@@ -223,22 +229,30 @@ final class World {
                 }, 5)
                 for i in 3...nu - 3 { for _ in 0..<2 {                 // Eiszapfen am Rand
                     let p = inner(i, d), l = g.range(0.7, 3.4) * smooth(0.15, 0.6, sin(angle(i)))
-                    statics.add(.cone, trs(p + V3(g.range(-0.5, 0.5), 0.35, z * g.range(-0.3, 0.9)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.16 + l * 0.05, l, 0.16 + l * 0.05)), V3(0.45, 0.78, 0.95), 4)
+                    statics.add(.cone, trs(p + V3(g.range(-0.5, 0.5), 0.35, z * g.range(-0.3, 0.9)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.16 + l * 0.05, l, 0.16 + l * 0.05)), hot ? V3(0.12, 0.095, 0.09) : V3(0.45, 0.78, 0.95), hot ? 1 : 4)
                 } }
             }
             chunks.append((k.a - 3, k.b + 3, s, ti.count - s))
             for _ in 0..<150 {
                 let i = Int(g.range(7, Float(nu) - 7)), d = g.range(k.a + 4, k.b - 4), p = inner(i, d), l = min(g.range(0.5, 4.2), max(0.4, p.y - c.base(d) - 6.5))
-                statics.add(.cone, trs(p + UP * 0.3, Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.12 + l * 0.07, l, 0.12 + l * 0.07)), V3(0.16, 0.42, 0.66), 4)
+                statics.add(.cone, trs(p + UP * 0.3, Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.12 + l * 0.07, l, 0.12 + l * 0.07) * (hot ? V3(2.2, 1, 2.2) : V3(1, 1, 1))), hot ? V3(0.10, 0.075, 0.07) : V3(0.16, 0.42, 0.66), hot ? 1 : 4)
             }
-            let shine = [V3(0.05, 0.75, 1.3), V3(0.55, 0.22, 1.5), V3(0.05, 1.1, 0.85)]
+            if hot {      // Lavafälle an den Wänden, Licht entlang der Ströme
+                var d = k.a + 16
+                while d < k.b - 10 {
+                    let sd: Float = g.next() < 0.5 ? -1 : 1, x = c.center(d) + sd * (c.caveR(d) - 1.0), y = c.base(d), w = g.range(1.4, 3.4)
+                    for m in 0..<6 { let f = Float(m) / 6; statics.add(.box, trs(V3(x - sd * f * f * 1.6, y + 0.4 + f * 7.2, -d), Quat(angle: sd * f * 0.45, axis: V3(0, 0, 1)), V3(0.5, 1.5, w * (1 - f * 0.35))), V3(1, 1, 1), 7) }
+                    lamps.append(V3(x - sd * 2.5, y + 2.2, -d)); d += g.range(17, 27)
+                }
+            }
+            let shine = hot ? [V3(1.7, 0.42, 0.04), V3(1.9, 0.75, 0.08), V3(1.4, 0.18, 0.03)] : [V3(0.05, 0.75, 1.3), V3(0.55, 0.22, 1.5), V3(0.05, 1.1, 0.85)]
             var d = k.a + 7
             while d < k.b - 6 {
                 for sd in [Float(-1), 1] where g.next() < 0.75 {
                     let x = c.center(d) + sd * (c.caveR(d) - g.range(0.2, 1.1)), q = V3(x, c.terrain(x, d) - 0.4, -d), col = shine[Int(g.next() * 2.99)]
                     for m in 0..<6 {
                         let w = g.range(0.18, 0.55), t = g.range(0.1, 0.75), a = g.range(0, 6.28)
-                        statics.add(.gem, trs(q + V3(g.range(-0.6, 0.6), 0, g.range(-1.1, 1.1)), Quat(angle: t, axis: V3(cos(a), 0, sin(a))), V3(w, g.range(0.9, 3.4), w)), m < 2 ? col * 0.8 : V3(0.12, 0.42, 0.68), m < 2 ? 3 : 4)
+                        statics.add(.gem, trs(q + V3(g.range(-0.6, 0.6), 0, g.range(-1.1, 1.1)), Quat(angle: t, axis: V3(cos(a), 0, sin(a))), V3(w, g.range(0.9, 3.4), w)), m < 2 ? col * 0.8 : hot ? V3(0.07, 0.055, 0.06) : V3(0.12, 0.42, 0.68), m < 2 ? 3 : hot ? 1 : 4)
                     }
                 }
                 d += g.range(4, 9)
@@ -247,26 +261,36 @@ final class World {
     }
 
     private func mountains() {
-        let na = 360, nr = 26
+        let na = hot ? 720 : 360, nr = hot ? 70 : 26
         func h(_ x: Float, _ z: Float) -> Float {
             let r = sqrt(x * x + z * z)
             var a: Float = 1, s: Float = 0, f: Float = 0.0017
             for _ in 0..<6 { let n = 1 - abs(noise(x * f + 31, z * f + 7) * 2 - 1); s += a * n * n; a *= 0.48; f *= 2.1 }
             let valley = 0.55 + 0.45 * smooth(-0.9, 0.3, z / r)
-            return -420 + smooth(850, 2100, r) * 690 * s * valley
+            var y = -420 + smooth(850, 2100, r) * 690 * s * valley
+            if hot {      // Vulkan mit Krater talwärts
+                let q = simd_length(V2(x - 420, z + 1750)); if q < 1150 { let c = 1 - q / 1150; y = max(y, -420 + 1130 * pow(c, 1.35) - 260 * smooth(150, 30, q)) }
+            }
+            return y
+        }
+        /// Glühende Rinnen am Vulkan
+        func glow(_ x: Float, _ z: Float) -> Float {
+            guard hot else { return 0 }
+            let q = simd_length(V2(x - 420, z + 1750)), a = atan2(z + 1750, x - 420)
+            return q < 1000 ? max(smooth(190, 60, q), smooth(0.74, 0.9, sin(a * 7 + noise(q / 90, 3) * 2.4)) * smooth(950, 500, q)) : 0
         }
         for j in 0..<nr { for i in 0...na {
             let a = Float(i) / Float(na) * 2 * .pi, r: Float = 850 + 2000 * Float(j) / Float(nr - 1)
             let x = cos(a) * r, z = sin(a) * r, e: Float = 12
             let n = simd_normalize(V3(-(h(x + e, z) - h(x - e, z)) / (2 * e), 1, -(h(x, z + e) - h(x, z - e)) / (2 * e)))
-            mv.append(TV(p: V4(x, h(x, z), z, 0), n: V4(n, 0)))
+            mv.append(TV(p: V4(x, h(x, z), z, 0), n: V4(n, 0), e: V4(glow(x, z), 0, 0, 0)))
         } }
         for j in 0..<nr - 1 { for i in 0..<na {
             let p = UInt32(j * (na + 1) + i), q = p + UInt32(na + 1); mi += [p, p + 1, q, p + 1, q + 1, q]
         } }
     }
 
-    private func at(_ d: Float, _ side: Float, _ t: Float) -> V3 {
+    func at(_ d: Float, _ side: Float, _ t: Float) -> V3 {
         let x = course.center(d) + side * (course.halfW(d) + t); return V3(x, course.terrain(x, d), -d)
     }
     static let coats: [V3] = [V3(0.8, 0.08, 0.1), V3(0.06, 0.3, 0.72), V3(0.95, 0.65, 0.05), V3(0.05, 0.55, 0.5), V3(0.75, 0.2, 0.5), V3(0.15, 0.5, 0.15), V3(0.9, 0.4, 0.08)]
@@ -294,7 +318,7 @@ final class World {
         statics.add(.sphere, trs(p + UP * 1.74 * h, Quat(angle: 0, axis: UP), V3(0.15, 0.12, 0.15)), hat)
     }
     /// Berghütte mit Blockwänden, Schneedach, Fensterläden, Balkon und Kram vor der Tür
-    private func hut(_ d: Float, _ side: Float, _ t: Float, _ s: V3) {
+    func hut(_ d: Float, _ side: Float, _ t: Float, _ s: V3) {
         if course.nearCave(d, 14) { return }
         let p = at(d, side, t), q = Quat(angle: side > 0 ? -.pi / 2 : .pi / 2, axis: UP), base = p - UP * 0.6, no = Quat(ix: 0, iy: 0, iz: 0, r: 1)
         func W(_ o: V3) -> V3 { base + q.act(o) }
@@ -497,7 +521,9 @@ final class World {
         let s: Float = course.index % 2 == 0 ? -1 : 1
         var prev: [V3] = [], d: Float = 10, i = 0
         while d < course.maxD - 40 {
-            let x = course.center(d) * 0.55 + s * 52, y = course.terrain(x, d), t = V3(x, max(y + 15, course.base(d) + 26), -d)
+            var x = course.center(d) * 0.55 + s * 52; while course.offTrack(x, d) < 9 { x += s * 4 }
+            if !course.path.inside(x, d, 9) { prev = []; d += 30; continue }
+            let y = course.terrain(x, d), t = V3(x, max(y + 15, course.base(d) + 26), -d)
             statics.limb(V3(x, y - 1, -d), t, 0.42, V3(0.20, 0.24, 0.30), 1, caps: false)
             statics.add(.box, trs(t, Quat(angle: 0, axis: UP), V3(7, 0.5, 0.7)), V3(0.20, 0.24, 0.30), 2)
             statics.limb(V3(x, y - 2, -d), V3(x, y + 1.2, -d), 0.85, V3(0.42, 0.41, 0.40), 2)
@@ -540,26 +566,31 @@ final class World {
 
     private func props() {
         for t in course.trees {
-            let green = V3(0.035, 0.085, 0.06) * g.range(0.8, 1.3)
-            statics.add(.tree, trs(t.pos, Quat(angle: g.range(0, 6.28), axis: UP), V3(t.h * 0.88, t.h, t.h * 0.88)), green, 2)
+            let green = (hot ? V3(0.055, 0.042, 0.04) : V3(0.035, 0.085, 0.06)) * g.range(0.8, 1.3)
+            statics.add(.tree, trs(t.pos, Quat(angle: g.range(0, 6.28), axis: UP), V3(t.h * 0.88, t.h, t.h * 0.88) * (hot ? V3(0.6, 1, 0.6) : V3(1, 1, 1))), green, hot ? 1 : 2)
         }
-        for r in course.rails {
+        for (n, r) in course.rails.enumerated() {
+            let pipe = r.r > 0.2, down = UP * (r.r * 0.9), steel = hot ? V3(0.16, 0.13, 0.125) : [V3(0.42, 0.46, 0.52), V3(0.62, 0.20, 0.05), V3(0.07, 0.28, 0.62)][n % 3]
+            let ring = hot ? V3(1.8, 0.5, 0.05) : Self.neon[(n + course.index) % 3]
             for i in 0..<r.pts.count - 1 {
-                statics.limb(r.pts[i] - UP * 0.09, r.pts[i + 1] - UP * 0.09, 0.1, i % 6 < 3 ? V3(0.95, 0.45, 0.04) : V3(0.07, 0.25, 0.75))
-                if i % 2 == 0 { let p = r.pts[i]; statics.limb(p - UP * 0.1, V3(p.x, course.terrain(p.x, -p.z) - 0.2, p.z), 0.06, V3(0.12, 0.13, 0.16), 1, caps: false) }
+                let a = r.pts[i] - down, b = r.pts[i + 1] - down
+                statics.limb(a, b, r.r, pipe ? steel : i % 6 < 3 ? V3(0.95, 0.45, 0.04) : V3(0.07, 0.25, 0.75))
+                if pipe && i % 4 == 1 { let m = (a + b) / 2, f = simd_normalize(b - a); statics.limb(m - f * 0.09, m + f * 0.09, r.r * 1.16, steel * 0.55, 1, caps: false); if i % 8 == 1 { statics.limb(m + f * 0.2, m + f * 0.34, r.r * 1.06, ring, 3, caps: false) } }
+                if i % (pipe ? 3 : 2) == 0 { let p = a; statics.limb(p, V3(p.x, course.terrain(p.x, -p.z) - 0.3, p.z), pipe ? r.r * 0.42 : 0.06, V3(0.12, 0.13, 0.16), 1, caps: false) }
             }
+            if pipe { for (p, q) in [(r.pts[0], r.pts[1]), (r.pts[r.pts.count - 1], r.pts[r.pts.count - 2])] { let f = simd_normalize(p - q), e = p - down; statics.limb(e - f * 0.05, e + f * 0.12, r.r * 1.2, ring, 3, caps: false) } }
         }
         for k in course.rocks {
-            let q = Quat(angle: g.range(0, 6.28), axis: UP), tone = simd_mix(V3(0.30, 0.235, 0.17), V3(0.20, 0.20, 0.22), V3(repeating: g.next()))
+            let q = Quat(angle: g.range(0, 6.28), axis: UP), tone = hot ? V3(0.10, 0.082, 0.08) : simd_mix(V3(0.30, 0.235, 0.17), V3(0.20, 0.20, 0.22), V3(repeating: g.next()))
             statics.add(.rock, trs(k.pos + UP * k.h * 0.28, q, V3(k.r * 1.12, k.h, k.r * 1.12)), tone, 5)
             // dicke Schneehaube mit Überhang
-            statics.add(.rock, trs(k.pos + UP * k.h * 1.02, q, V3(k.r * 1.10, min(k.h * 0.26, 2.4), k.r * 1.10)), V3(0.92, 0.95, 1), 6)
+            statics.add(.rock, trs(k.pos + UP * k.h * 1.02, q, V3(k.r * 1.10, min(k.h * 0.26, 2.4), k.r * 1.10) * (hot ? V3(0.86, 0.8, 0.86) : V3(1, 1, 1))), hot ? V3(0.30, 0.27, 0.27) : V3(0.92, 0.95, 1), 6)
         }
         for d in course.rockGates {
             let x = course.center(d), w = course.halfW(d) + 9, y = course.terrain(x, d) + 21
             for i in 0..<5 { let f = Float(i) / 2 - 1
                 let c = V3(x + f * w, y - f * f * 5, -d + g.range(-1, 1)), q = Quat(angle: g.range(-0.3, 0.3), axis: V3(0, 0, 1)) * Quat(angle: Float(i) * 1.3, axis: UP)
-                statics.add(.rock, trs(c, q, V3(8.5, 4.6, 7)), V3(0.27, 0.215, 0.165), 5)
+                statics.add(.rock, trs(c, q, V3(8.5, 4.6, 7)), hot ? V3(0.11, 0.09, 0.085) : V3(0.27, 0.215, 0.165), 5)
                 statics.add(.rock, trs(c + UP * 3.1, Quat(angle: Float(i) * 1.3, axis: UP), V3(8.3, 1.7, 6.9)), V3(0.92, 0.95, 1), 6)
                 if i > 0 && i < 4 { for k in 0..<3 { let il = g.range(1.2, 3.2); statics.add(.cone, trs(c + V3(Float(k - 1) * 2.3, -2.3, g.range(-2, 2)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.22, il, 0.22)), V3(0.5, 0.8, 0.95), 4) } }
             }
@@ -570,7 +601,7 @@ final class World {
         // Start- und Zieldorf sowie einzelne Hütten
         for (d, s, t, z) in [(Float(44), Float(1), Float(9), V3(11, 6.2, 8)), (40, -1, 9, V3(8, 3.9, 6)), (66, -1, 10, V3(10, 6.2, 8)), (74, 1, 11, V3(8, 3.9, 7)), (102, -1, 11, V3(8, 3.9, 6)),
                              (660, 1, 11, V3(8, 3.9, 6)), (1290, -1, 12, V3(9, 6.2, 7)), (1700, 1, 11, V3(8, 3.9, 6)), (2170, -1, 11, V3(8, 3.9, 6)), (2560, 1, 12, V3(9, 6.2, 7)),
-                             (L - 50, 1, 10, V3(11, 6.2, 8)), (L - 30, -1, 10, V3(9, 6.2, 8)), (L + 20, 1, 10, V3(8, 3.9, 6)), (L + 40, -1, 10, V3(11, 6.2, 8)), (L + 80, 1, 10, V3(9, 6.2, 8))] { hut(d, s, t, z) }
+                             (L - 50, 1, 10, V3(11, 6.2, 8)), (L - 30, -1, 10, V3(9, 6.2, 8)), (L + 20, 1, 10, V3(8, 3.9, 6)), (L + 40, -1, 10, V3(11, 6.2, 8)), (L + 80, 1, 10, V3(9, 6.2, 8))] where course.index < 4 || d < 150 || d > L - 60 { if course.sites.contains(where: { abs($0.d - d) < 16 && $0.side == s }) { continue }; hut(d, s, t, z) }
         func crowd(_ a: Float, _ b: Float, _ n: Int) {
             for _ in 0..<n { let s: Float = g.next() < 0.5 ? -1 : 1; person(at(g.range(a, b), s, g.range(0.8, 4)), face: g.range(-0.5, 0.5) + .pi / 2) }
         }
@@ -578,15 +609,15 @@ final class World {
         stall(30, -1, 7.5, V3(0.75, 0.08, 0.08)); stall(56, 1, 6.5, V3(0.05, 0.3, 0.65)); stall(82, -1, 7, V3(0.06, 0.42, 0.2)); stall(L - 14, -1, 7, V3(0.75, 0.08, 0.08)); stall(L + 6, 1, 7, V3(0.95, 0.5, 0.05))
         flags(14, 100); flags(L - 70, L + 60)
         crowd(12, 95, 90); crowd(L - 60, L + 80, 130)
-        for k in course.kickers where k.h > 4.5 && !k.alt { crowd(k.d - 8, k.d + 14, 20) }
+        for k in course.kickers where k.h > 4.5 && !k.alt { if !course.nearRiver(k.d, 40) { crowd(k.d - 8, k.d + 14, 20) } }
         var d: Float = 20, i = 0
         while d < course.maxD - 60 {
-            for s in [Float(-1), 1] {
+            for s in [Float(-1), 1] where !course.nearRiver(d, 13) {
                 let p = at(d, s, 0.4), c = s < 0 ? V3(0.85, 0.07, 0.08) : V3(0.05, 0.22, 0.8)
                 statics.limb(p, p + UP * 1.9, 0.05, c)
                 statics.add(.sphere, trs(p + UP * 2.1, Quat(angle: 0, axis: UP), V3(0.3, 0.3, 0.06)), c)
             }
-            if i % 2 == 0 && !course.nearCave(d + 9, 6) {
+            if i % 2 == 0 && !course.nearCave(d + 9, 6) && !course.nearRiver(d + 9, 14) {
                 let s: Float = i % 4 == 0 ? 1 : -1, p = at(d + 9, s, 2.2), top = p + UP * 5
                 statics.limb(p, top, 0.08, V3(0.04, 0.045, 0.06))
                 statics.add(.box, trs(top + UP * 0.3, Quat(angle: 0, axis: UP), V3(0.4, 0.55, 0.4)), V3(1.0, 0.74, 0.38), 3)
@@ -604,7 +635,7 @@ final class World {
         } } }
         // Heißluftballons
         for (d, x, h) in [(Float(500), Float(-130), Float(20)), (1250, 150, 0), (2250, -150, 15), (L - 100, 130, 10)] {
-            let c = V3(course.center(d) + x, course.base(d) + 95 + h, -d)
+            let c = V3(course.center(d) + x, course.base(d) + 95 + h, -d); if !course.path.inside(c.x, d, 14) { continue }
             for k in 0..<5 { let y = Float(k - 2) * 3.0, r = sqrt(max(0, 81 - y * y)); statics.add(.sphere, trs(c + UP * y, Quat(angle: 0, axis: UP), V3(r, 4.4, r)), k % 2 == 0 ? V3(0.9, 0.3, 0.08) : V3(0.06, 0.5, 0.55)) }
             statics.add(.box, trs(c - UP * 14, Quat(angle: 0, axis: UP), V3(2, 1.6, 2)), V3(0.3, 0.17, 0.08))
             for s in [V3(1, 0, 1), V3(-1, 0, 1), V3(1, 0, -1), V3(-1, 0, -1)] { statics.limb(c - UP * 13.2 + s, c - UP * 6 + s * 3, 0.04, V3(0.1, 0.1, 0.1), 1, caps: false) }

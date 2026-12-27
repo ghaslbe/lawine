@@ -128,14 +128,14 @@ final class HUD {
         cyan.setFill(); NSRect(x: 90, y: 666, width: 610 * out((t - 0.6) / 0.45), height: 5).fill()
         text(tr("Snowboarden. Nativ für den Mac.", "Snowboarding. Native on the Mac."), 90 - (1 - out((t - 0.85) / 0.35)) * 40, 620, 30, italic: false, alpha: out((t - 0.85) / 0.35))
         // Streckenwahl
-        var y: CGFloat = 556
+        var y: CGFloat = 560; let row: CGFloat = 30
         for (i, trk) in Track.all.enumerated() {
-            let sel = i == g.trackIndex, u = out((t - 1.0 - Float(i) * 0.08) / 0.3), grow = sel ? out(g.trackT / 0.22) : 0, h: CGFloat = sel ? 46 + 50 * grow : 46, dx = -(1 - u) * 90 + 16 * grow
+            let sel = i == g.trackIndex, u = out((t - 1.0 - Float(i) * 0.08) / 0.3), grow = sel ? out(g.trackT / 0.22) : 0, h: CGFloat = sel ? row + 50 * grow : row, dx = -(1 - u) * 90 + 16 * grow
             y -= h
             slab(84 + dx, y, 560, h - 6, (sel ? NSColor(srgbRed: 0.05, green: 0.16, blue: 0.27, alpha: 0.9) : panel).withAlphaComponent((sel ? 0.92 : 0.6) * u))
             if sel { slab(78 + dx, y, 7, h - 6, orange) }
-            text(trk.name.uppercased(), 108 + dx + (h - 46) * 0.15, y + h - 42, 26 + 4 * grow, sel ? orange : .white, alpha: u)
-            text(String(repeating: "◆", count: trk.level) + String(repeating: "◇", count: 3 - trk.level), 640 + dx, y + h - 38, 19, cyan, align: 1, italic: false, alpha: u)
+            text(trk.name.uppercased(), 108 + dx + (h - row) * 0.15, y + h - 29 - 7 * grow, 19 + 9 * grow, sel ? orange : .white, alpha: u)
+            text(String(repeating: "◆", count: trk.level) + String(repeating: "◇", count: 3 - trk.level), 640 + dx, y + h - 28, 16, cyan, align: 1, italic: false, alpha: u)
             if sel {
                 text("\(km(trk)) km  ·  \(trk.info)", 112 + dx, y + 27, 19, italic: false, alpha: grow * u)
                 text(g.loading ? tr("Strecke wird gebaut …", "Building track …") : tr("Bestzeit  ", "Best time  ") + (g.best.map(fmtTime) ?? "–"), 110 + dx, y + 5, 18, cyan, italic: false, alpha: grow * u)
@@ -147,7 +147,7 @@ final class HUD {
         text(tr("MUSIK", "MUSIC"), 90, y - 78, 19, cyan, alpha: a)
         let nm = g.musicName.count > 30 ? g.musicName.prefix(29) + "…" : Substring(g.musicName)
         letters(String(nm), 188, y - 81, 24, t: min(t - 1.4, g.musicT), step: 0.012); text(tr("T: wechseln", "T: change"), 206 + size(String(nm), 24), y - 77, 17, cyan, italic: false, alpha: a)
-        text(tr("ENTER – STARTEN", "ENTER – START"), 90, y - 130, 34, orange, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
+        text(tr("ENTER – STARTEN", "ENTER – START"), 90, y - 122, 34, orange, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
         let pad = [("Stick", tr("Lenken, Hocke, Bremsen; in der Luft Spins und Flips. Kreuz: Sprung", "Steer, tuck, brake; spins and flips in the air. Cross: jump")),
                    ("L1 R1 L2 R2", tr("     Grabs, je zwei zusammen: weitere Griffe", "     Grabs, two together: more grabs")),
                    (tr("Quadrat", "Square"), tr("Boost   ·   mit Grab: Über-Trick bei voller Leiste", "Boost   ·   with a grab: uber trick when the bar is full")),
@@ -171,12 +171,18 @@ final class HUD {
         slab(30, 722, 250, 46, panel); text(tr("PUNKTE", "SCORE"), 46, 734, 17, cyan); text(fmtNum(Int(shownScore.rounded())), 278, 727, 30, align: 1)
         slab(W - 270, 812, 230, 58, panel); text(fmtTime(g.clock), W - 50, 818, 40, align: 1)
         // Fortschritt
-        let px = W - 46, y0: CGFloat = 330, ph: CGFloat = 420
-        NSColor.black.withAlphaComponent(0.55).setFill(); NSBezierPath(roundedRect: NSRect(x: px - 5, y: y0, width: 10, height: ph), xRadius: 5, yRadius: 5).fill()
+        // Streckenkarte: Start unten, Fahrtrichtung nach oben, damit rechts auch rechts ist
+        let pts = g.course.mapLine, xs = pts.map(\.x), ys = pts.map(\.y), x0 = xs.min()!, x1 = xs.max()!, z0 = ys.min()!, z1 = ys.max()!
+        let boxW: CGFloat = 190, boxH: CGFloat = 330, k = min(boxW / CGFloat(max(x1 - x0, 1)), boxH / CGFloat(max(z1 - z0, 1))), mw = CGFloat(x1 - x0) * k
+        func map(_ q: V2) -> NSPoint { NSPoint(x: W - 46 - mw + CGFloat(q.x - x0) * k, y: 740 - CGFloat(q.y - z0) * k) }
+        let line = NSBezierPath(); line.lineJoinStyle = .round; line.lineCapStyle = .round
+        for (i, q) in pts.enumerated() { if i == 0 { line.move(to: map(q)) } else { line.line(to: map(q)) } }
+        NSColor.black.withAlphaComponent(0.5).setStroke(); line.lineWidth = 11; line.stroke(); NSColor.white.withAlphaComponent(0.8).setStroke(); line.lineWidth = 3.5; line.stroke()
+        let end = map(pts.last!); orange.setFill(); NSRect(x: end.x - 6, y: end.y - 6, width: 12, height: 12).fill()
         for (i, q) in g.riders.enumerated().reversed() {
-            let c = outfits[i].coat, y = y0 + ph * (1 - CGFloat(clamp(q.d / g.course.length, 0, 1))), s: CGFloat = i == 0 ? 11 : 7
-            NSColor.white.setFill(); NSBezierPath(ovalIn: NSRect(x: px - s - 2, y: y - s - 2, width: 2 * s + 4, height: 2 * s + 4)).fill()
-            NSColor(srgbRed: CGFloat(sqrt(c.x)), green: CGFloat(sqrt(c.y)), blue: CGFloat(sqrt(c.z)), alpha: 1).setFill(); NSBezierPath(ovalIn: NSRect(x: px - s, y: y - s, width: 2 * s, height: 2 * s)).fill()
+            let c = outfits[i].coat, w = g.course.path.bend(V3(q.pos.x, 0, -clamp(q.d, 0, g.course.length))), m = map(V2(w.x, w.z)), s: CGFloat = i == 0 ? 9 : 6
+            NSColor.white.setFill(); NSBezierPath(ovalIn: NSRect(x: m.x - s - 2, y: m.y - s - 2, width: 2 * s + 4, height: 2 * s + 4)).fill()
+            NSColor(srgbRed: CGFloat(sqrt(c.x)), green: CGFloat(sqrt(c.y)), blue: CGFloat(sqrt(c.z)), alpha: 1).setFill(); NSBezierPath(ovalIn: NSRect(x: m.x - s, y: m.y - s, width: 2 * s, height: 2 * s)).fill()
         }
         // Tacho
         let cx = W - 130, cy: CGFloat = 130

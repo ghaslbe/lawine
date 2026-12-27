@@ -45,7 +45,7 @@ final class Game {
     private var sparks: [Spark] = []
     /// 0 = draußen, 1 = in der Eishöhle
     private(set) var cave: Float = 0
-    private var trail: [[(p: V3, side: V3, on: Bool, glow: Float)]] = [[], [], [], []]
+    private var trail: [[(p: V3, side: V3, on: Bool, glow: Float, deep: Float)]] = [[], [], [], []]
 
     init(track: Int = 0) {
         trackIndex = track; moodIndex = Track.all[track].mood
@@ -168,6 +168,9 @@ final class Game {
         case .crash: shake = 0.6; burst(player.pos, 90, 7, V3(1, 1, 1)); say(tr("STURZ!", "CRASH!"))
         case .sketchy: say(tr("WACKLIG!", "SKETCHY!")); burst(player.pos, 40, 5, V3(1, 1, 1))
         case .uberReady: say(tr("ÜBER-TRICKS BEREIT!", "UBER TRICKS READY!"))
+        case .shortcut: say(tr("ABKÜRZUNG!", "SHORTCUT!"))
+        case .splash: shake = 0.5; say(tr("PLATSCH!", "SPLASH!")); burst(player.pos, 160, 8, V3(0.6, 0.85, 1))
+        case .burn: shake = 0.5; say(tr("HEISS!", "HOT!")); embers(player.pos, 90, 7)
         case .letter(let n): letterT = 0; if n < 6 { say(tr("BUCHSTABE", "LETTER") + " \(uberWord[n - 1])!") }
         case .avalanche: say(tr("LAWINE! BOOST OHNE ENDE", "LAWINE! ENDLESS BOOST"))
         default: break
@@ -177,6 +180,20 @@ final class Game {
     // MARK: Effekte
     private func burst(_ p: V3, _ n: Int, _ s: Float, _ c: V3) {
         for _ in 0..<n { let d = rng.dir(); emit(p, player.vel * 0.45 + V3(d.x * s, abs(d.y) * s, d.z * s), rng.range(0.4, 1.0), rng.range(0.08, 0.35), V4(c, 0.55), 7) }
+    }
+    private func embers(_ p: V3, _ n: Int, _ s: Float) {
+        for _ in 0..<n { let d = rng.dir(); emit(p, V3(d.x * s, abs(d.y) * s * 1.4, d.z * s) + player.vel * 0.3, rng.range(0.5, 1.4), rng.range(0.05, 0.16), V4(1, rng.range(0.2, 0.5), 0.03, -0.9), 6) }
+    }
+    /// Lava blubbert: Spritzer in der Nähe, Flammen in den Feuerschalen
+    private func volcanic(_ dt: Float) {
+        guard course.track.theme == .lava, phase != .paused else { return }
+        for _ in 0..<2 where rng.next() < dt * 14 {
+            let d = player.d + rng.range(-10, 90)
+            guard let q = course.lava.first(where: { d > $0.d0 + 6 && d < $0.d1 - 6 && rng.next() < 0.6 }) else { continue }
+            let x = course.center(d) + q.edge * (course.halfW(d) + q.u), p = V3(x, course.terrain(x, d) + 0.1, -d)
+            for _ in 0..<14 { emit(p + V3(rng.range(-0.6, 0.6), 0, rng.range(-0.6, 0.6)), V3(rng.range(-1.4, 1.4), rng.range(2.5, 7), rng.range(-1.4, 1.4)), rng.range(0.6, 1.3), rng.range(0.07, 0.2), V4(1, rng.range(0.18, 0.42), 0.02, -0.9), 8) }
+        }
+        for f in world.fires where abs(f.z - cam.eye.z) < 130 { for _ in 0..<2 where rng.next() < dt * 40 { emit(f + V3(rng.range(-0.6, 0.6), 0, rng.range(-0.6, 0.6)), V3(rng.range(-0.3, 0.3), rng.range(2, 4.5), rng.range(-0.3, 0.3)), rng.range(0.4, 0.9), rng.range(0.2, 0.5), V4(1, rng.range(0.25, 0.5), 0.04, -0.5), -1) } }
     }
     /// Feuerwerk links und rechts der Piste
     private func fireworks(near: Bool = false) {
@@ -206,10 +223,21 @@ final class Game {
             sparks[i] = k
         }
         sparks.removeAll { $0.life <= 0 }
+        volcanic(dt)
+        for q in course.track.rivers where abs(q.d - player.d) < 170 {      // Gischt am Wasserfall
+            let x = course.center(q.d) + q.side * (course.halfW(q.d) + Course.fallT - 2.5), y = course.base(q.d) - 11.4
+            for _ in 0..<3 where rng.next() < dt * 30 { emit(V3(x + rng.range(-1.5, 1.5), y, -q.d + rng.range(-4.5, 4.5)), V3(-q.side * rng.range(0.5, 3.5), rng.range(1.5, 6), rng.range(-1, 1)), rng.range(1.2, 2.6), rng.range(0.7, 1.7), V4(0.85, 0.93, 1, 0.20), 1.3) }
+        }
         for (k, r) in riders.enumerated() where simd_length(r.pos - player.pos) < 160 {
             let f = safeNorm(r.vel, yawDir(r.heading)), side = simd_normalize(simd_cross(f, r.normal))
             if r.mode == .ground && r.speed > 5 {
                 let carve = abs(r.steerS) * smooth(6, 26, r.speed) + r.slip * 3
+                if r.powder > 0.2 {      // Pulverfahne: hoch, weich, hängt in der Luft
+                    var m = (r.speed * 3.2 + carve * 170) * r.powder * dt + rng.next()
+                    while m > 1 { m -= 1; let sd: Float = rng.next() < 0.5 ? -1 : 1, out: Float = r.steerS > 0 ? -1 : 1
+                        let v = r.vel * rng.range(0.25, 0.6) + side * (sd * rng.range(0.6, 2.4) + out * carve * rng.range(1, 5)) + r.normal * rng.range(1, 3.4 + carve * 3)
+                        emit(r.pos - r.vel * (rng.next() * dt) - f * rng.range(0.2, 0.9), v, rng.range(0.6, 1.5), rng.range(0.16, 0.5), V4(1, 1, 1, 0.26), 2.6) }
+                }
                 var n = (carve * 260 + r.speed * 1.4) * dt + rng.next()
                 while n > 1 {
                     n -= 1
@@ -230,8 +258,8 @@ final class Game {
             // Spur im Schnee
             let on = r.mode == .ground
             if trail[k].isEmpty || simd_distance(trail[k].last!.p, r.pos) > 0.7 {
-                let bd = r.q.act(V3(0, 0, -1)), w = lerp(0.11, 0.5, min(1, abs(simd_dot(bd, side)) * 1.2))
-                trail[k].append((r.pos + r.normal * 0.035, side * w, on, r.boosting ? 1 : 0)); if trail[k].count > 150 { trail[k].removeFirst(10) }
+                let bd = r.q.act(V3(0, 0, -1)), w = lerp(lerp(0.11, 0.5, min(1, abs(simd_dot(bd, side)) * 1.2)), 0.72 + 0.35 * abs(r.steerS), r.powder)
+                trail[k].append((r.pos + r.normal * (0.035 + 0.05 * r.powder), side * w, on, r.boosting ? 1 : 0, r.powder)); if trail[k].count > (course.track.theme == .powder ? 650 : 150) { trail[k].removeFirst(10) }
             }
         }
         for i in ps.indices { ps[i].life -= dt; ps[i].v.y -= ps[i].grav * dt; ps[i].v *= 1 - 0.9 * dt; ps[i].p += ps[i].v * dt }
@@ -245,7 +273,14 @@ final class Game {
     }
 
     // MARK: Kamera
+    private var seenWarp = [0, 0, 0, 0]
     private func camera(_ dt: Float) {
+        for (k, r) in riders.enumerated() where r.warp.n != seenWarp[k] {      // Fahrer hat den Streckenteil gewechselt: Kamera und Spuren mitnehmen
+            seenWarp[k] = r.warp.n; if !trail[k].isEmpty { trail[k][trail[k].count - 1].on = false }
+            guard k == 0 else { continue }
+            let w = course.path.unbend(course.path.bend(camPos), near: r.warp.to - 5); camPos = V3(w.x, camPos.y, -w.d)
+            camDir = Quat(angle: -r.warp.turn, axis: UP).act(camDir); ribbon = [[], []]
+        }
         let r = player, p = simd_mix(r.prevPos, r.pos, V3(repeating: clamp(acc * 240, 0, 1)))
         var want = safeNorm(V3(r.vel.x, 0, r.vel.z), yawDir(r.heading))
         if r.mode == .ground { want = safeNorm(want * 0.65 + yawDir(r.heading) * 0.35, want) }
@@ -294,15 +329,25 @@ final class Game {
         f.cam = cam; f.focus = player.pos; f.mood = mood; f.time = time
         f.blur = phase == .race ? smooth(24, 52, player.speed) * 0.7 + (player.boosting ? 0.6 : 0) + player.ice * 0.35 : 0
         f.dim = phase == .paused ? 0.45 : 0
-        for (i, r) in riders.enumerated() { figures[i].build(r, pos: simd_mix(r.prevPos, r.pos, al), time: time, dt: dt, detail: figureDetail(r), into: &f.list) }
+        for (i, r) in riders.enumerated() { figures[i].build(r, pos: simd_mix(r.prevPos, r.pos, al) - UP * 0.2 * r.powder, time: time, dt: dt, detail: figureDetail(r), into: &f.list) }
         f.parts.reserveCapacity(ps.count + 900)
         for p in ps { let k = p.life / p.max; f.parts.append(Part(ps: V4(p.p, p.size * (1.7 - 0.7 * k)), c: V4(p.c.x, p.c.y, p.c.z, p.c.w * min(1, k * 1.6)))) }
         // Schneefall, umlaufend um die Kamera
         var g = RNG(1)
+        let hot = course.track.theme == .lava
         for _ in 0..<800 {
-            let b: Float = 36, q = V3(g.next() * b + time * 0.8, g.next() * b - time * 1.5, g.next() * b) - cam.eye
+            let b: Float = 36, q = V3(g.next() * b + time * 0.8, g.next() * b - time * (hot ? -0.9 : 1.5), g.next() * b) - cam.eye
             let w = V3(q.x - floor(q.x / b) * b, q.y - floor(q.y / b) * b, q.z - floor(q.z / b) * b) - b / 2
-            f.parts.append(Part(ps: V4(cam.eye + w, 0.022), c: V4(1, 1, 1, 0.75 * (1 - cave) * smooth(18, 11, simd_length(w)) * smooth(1, 3, simd_length(w)))))
+            let near = smooth(18, 11, simd_length(w)) * smooth(1, 3, simd_length(w))
+            if hot {      // Asche und glimmende Funken steigen auf
+                let glim = g.next() < 0.3; f.parts.append(Part(ps: V4(cam.eye + w, glim ? 0.026 : 0.018), c: glim ? V4(1, 0.32, 0.04, -0.8 * near) : V4(0.35, 0.32, 0.32, 0.5 * near * (1 - cave)))); continue
+            }
+            f.parts.append(Part(ps: V4(cam.eye + w, 0.022), c: V4(1, 1, 1, 0.75 * (1 - cave) * near)))
+        }
+        if hot {          // Rauchfahne über dem Vulkan, relativ zur Kamera (Größe über 100)
+            for i in 0..<26 { let u = (time * 0.012 + Float(i) / 26).truncatingRemainder(dividingBy: 1), a = Float(i) * 2.4
+                let p = V3(420 + sin(a) * 60 + u * u * 700, 500 + u * 760, -1750 + cos(a) * 60), low = 1 - smooth(0, 0.3, u)
+                f.parts.append(Part(ps: V4(p, 110 + u * 260), c: V4(0.22 + 0.9 * low, 0.13 + 0.2 * low, 0.13, 0.42 * (1 - u) * smooth(0, 0.06, u)))) }
         }
         for k in sparks {      // Funken als glühende Striche
             let q = k.life / k.max, tail = k.p - k.v * 0.022, w = safeNorm(simd_cross(k.v, cam.eye - k.p), UP) * (0.010 + 0.010 * q)
@@ -316,7 +361,13 @@ final class Game {
             f.parts.append(Part(ps: V4(c + V3(u * u * 2.6 + sin(u * 5 + c.z) * 0.25, u * 5.5, sin(u * 4 + c.x) * 0.3), 0.35 + u * 1.5), c: V4(0.80, 0.82, 0.88, 0.30 * (1 - u) * min(1, u * 7))))
         } }
         for t in trail where t.count > 1 { for i in 1..<t.count where t[i].on && t[i - 1].on {
-            let a = t[i - 1], b = t[i], k = min(1, Float(i) / 40), c = b.glow > 0 ? V4(1, 0.42, 0.06, -0.75 * k * k) : V4(0.75, 0.85, 1.0, 0.5 * k)
+            let a = t[i - 1], b = t[i], k = min(1, Float(i) / 40)
+            if b.deep > 0.2 {      // Rinne im Tiefschnee: Farbe trägt die Seitenrichtung, der Shader formt das Relief
+                func part(_ q: (p: V3, side: V3, on: Bool, glow: Float, deep: Float), _ u: Float) -> Part { Part(ps: V4(q.p + q.side * u, u), c: V4(safeNorm(q.side, V3(1, 0, 0)) * 0.5 + 0.5, 1 + q.deep * k)) }
+                let v = [part(a, -1), part(a, 1), part(b, -1), part(b, 1)]; f.trails += [v[0], v[1], v[2], v[1], v[3], v[2]]
+                if b.glow <= 0 { continue }
+            }
+            let c = b.glow > 0 ? V4(1, 0.42, 0.06, -0.75 * k * k) : V4(0.75, 0.85, 1.0, 0.5 * k)
             let v = [Part(ps: V4(a.p - a.side, -1), c: c), Part(ps: V4(a.p + a.side, 1), c: c), Part(ps: V4(b.p - b.side, -1), c: c), Part(ps: V4(b.p + b.side, 1), c: c)]
             f.trails += [v[0], v[1], v[2], v[1], v[3], v[2]]
         } }

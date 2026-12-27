@@ -2,21 +2,26 @@
 
 **Arcade snowboarding, native on the Mac.** Swift and Metal, no game engine. Terrain, trees, riders and effects are all generated in code. [Deutsch weiter unten](#deutsch)
 
-![Pine Rush](docs/pine-rush.jpg)
+![Boundless](docs/boundless.jpg)
 
 | | |
 |---|---|
-| ![Menu](docs/menu.jpg) | ![Neon Park](docs/neon-park.jpg) |
-| ![Glacier Drop](docs/glacier-drop.jpg) | ![Rider](docs/rider.jpg) |
-| ![Ice cave](docs/ice-cave.jpg) | ![Mountain hut](docs/hut.jpg) |
+| ![Menu](docs/menu.jpg) | ![Fire Gorge](docs/fire-gorge.jpg) |
+| ![Neon Park](docs/neon-park.jpg) | ![Lava cave](docs/lava-cave.jpg) |
+| ![Powder Dream](docs/powder-dream.jpg) | ![Twin Serpent](docs/twin-serpent.jpg) |
+| ![Waterfall and bridge](docs/waterfall.jpg) | ![Ice cave](docs/ice-cave.jpg) |
+| ![Rider](docs/rider.jpg) | ![Mountain hut](docs/hut.jpg) |
 
 ## Features
 
-- Four tracks (2.7 to 4.2 km) with kickers, cliffs, rails, shortcuts and blue ice that makes you faster
+- Eight tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
+- Open slopes: leave the track before a hairpin and drop down to the part below
+- A volcano with lava streams and lava caves, deep powder that keeps your tracks, rivers with waterfalls and bridges, viaducts, a neon city
 - Glowing ice caves you can ride through, or over the roof
+- Track map with all four riders
 - Controller support with rumble
-- An announcer calls out your tricks when you land them
-- Four lighting moods, from alpine morning to polar night with northern lights
+- An announcer calls out your tricks when you land them, riders cheer and scream, seven songs
+- Six lighting moods, from alpine morning to polar night with northern lights
 - Spins, flips, grabs, grinds, combos and uber tricks. Six uber tricks spell L-A-W-I-N-E and unlock endless boost
 - Three AI opponents
 - Demo mode after 15 seconds without input, including the keys being pressed
@@ -48,7 +53,7 @@ open Lawine.app
 | Shift | Boost |
 | J K L I | Four grabs, two keys together for six more; with Shift and a full bar: uber tricks |
 | R / P / M / N | Back on track, pause, music on/off, next song |
-| V | Trick announcer on/off |
+| V | Announcer and rider voices on/off |
 | T / G | In the menu: choose music, switch language |
 
 Holding a grab longer, a grab you have not used in this race, and several grabs in one jump all earn extra points.
@@ -62,22 +67,24 @@ Holding a grab longer, a grab you have not used in this race, and several grabs 
 | File | Content |
 |---|---|
 | `Course` | Tracks and terrain |
+| `Path` | Bends the world along the track |
 | `Rider` | Physics, tricks, autopilot |
-| `Scene` | World, props, lighting moods |
+| `Scene`, `Buildings` | World, props, buildings, lighting moods |
 | `Figure`, `Loft` | Rider meshes and animation |
 | `Renderer`, `Shaders` | Metal rendering |
 | `Game`, `HUD`, `Audio`, `Language` | Game flow, interface, sound, texts |
 
 Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
-- `--selftest --track 0-3`: the autopilot rides a full race
+- `--selftest --track 0-7`: the autopilot rides a full race
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
 - `--cavetest`: rides through and over every ice cave
+- `--bendtest`: distance between track sections, seams between slopes, riding across hairpins
 - `--rumbletest`: controller rumble
 - `--grabtest`: grab keys, controller mapping and points
 - `--grabsheet <folder>`: renders every grab
 - `--icetest`: speed gained on each ice patch
-- `--shots <folder> --track 0-3 --mood 0-3 --at 5,12`: renders images
+- `--shots <folder> --track 0-7 --mood 0-5 --at 5,12`: renders images
 
 Music and sound effects were generated with Stable Audio 3; see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
@@ -88,6 +95,8 @@ Inspired by the arcade snowboarding games of the early 2000s. This is an indepen
 ## Deutsch
 
 **Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code.
+
+Acht Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, sechs Lichtstimmungen und sieben Lieder.
 
 Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 
@@ -100,7 +109,7 @@ Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder 
 | Shift | Boost |
 | J K L I | Vier Grabs, zwei Tasten zusammen ergeben sechs weitere; mit Shift und voller Leiste Über-Tricks |
 | R / P / M / N | Zurück auf die Piste, Pause, Musik an/aus, nächstes Lied |
-| V | Ansager an/aus |
+| V | Ansager und Rufe der Fahrer an/aus |
 | T / G | Im Menü: Musik wählen, Sprache wechseln |
 
 PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, Options macht Pause. Getestet mit einem DualShock 4.

@@ -3,7 +3,7 @@ let shaderSource = """
 using namespace metal;
 struct Uniforms {
   float4x4 viewProj, lightVP, invViewProj;
-  float4 cam, sunDir, sunCol, ambSky, ambGround, skyTop, skyHor, params, camRight, camUp;
+  float4 cam, sunDir, sunCol, ambSky, ambGround, skyTop, skyHor, params, camRight, camUp, theme;
   float4 lights[8];
 };
 // params: Zeit, Nacht, Nebeldichte, Polarlicht
@@ -11,8 +11,12 @@ struct TV { float4 p; float4 n; float4 c; float4 e; };
 struct Inst { float4x4 m; float4 c; };
 struct MV { packed_float3 p; packed_float3 n; };
 struct Part { float4 ps; float4 c; };
-struct VO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 sh; float ice; float cave; };
+struct VO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 sh; float ice; float cave; float lava; float water; };
 
+// Biegt die gerade gerechnete Welt entlang der Streckenlinie (siehe Path.swift)
+static float4 axis(float z, const device float4* B){ float f=clamp(-z+240.0,0.0,B[0].w-1.01); uint i=uint(f); return mix(B[i+1],B[i+2],f-float(i)); }
+static float3 rot(float3 v, float t){ float c=cos(t),s=sin(t); return float3(v.x*c-v.z*s,v.y,v.x*s+v.z*c); }
+static float3 bend(float3 p, const device float4* B, thread float& t){ float4 a=axis(p.z,B); t=a.z; return float3(a.x+cos(t)*p.x,p.y,a.y+sin(t)*p.x); }
 static float h21(float2 p){ p=fract(p*float2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 static float vn(float2 p){ float2 i=floor(p),f=fract(p); f=f*f*(3-2*f);
   return mix(mix(h21(i),h21(i+float2(1,0)),f.x),mix(h21(i+float2(0,1)),h21(i+float2(1,1)),f.x),f.y); }
@@ -64,15 +68,37 @@ static float3 lamps(float3 w, float3 n, constant Uniforms& u){
   float3 s=0; for(int i=0;i<8;i++){ if(u.lights[i].w<=0) continue; float3 d=u.lights[i].xyz-w; float r=dot(d,d);
     s+=float3(1.0,.62,.28)*u.lights[i].w*(.25+.75*saturate(dot(n,normalize(d))))/(1+r*.035); } return s; }
 
-vertex VO terrainV(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
-  VO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.ice=v[i].e.x; o.cave=v[i].e.y; o.sh=u.lightVP*float4(o.w,1); return o; }
-vertex float4 terrainS(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){ return u.lightVP*float4(v[i].p.xyz,1); }
+// Lava: dunkle Kruste treibt auf glühender Schmelze
+static float3 lavaC(float2 p, float t){
+  float a=fbm3(p*.8+float2(0,t*.22)); float b=fbm3(p*2.1+a*2.5+float2(t*.07,t*.35)); float k=a*.55+b*.45;
+  float crust=smoothstep(.44,.58,k); float3 h=mix(float3(4.2,1.7,.28),float3(2.4,.42,.03),smoothstep(.28,.46,k));
+  return mix(h,float3(.16,.022,.008),crust)*(.88+.12*sin(t*1.7+p.x)); }
+vertex VO terrainV(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){
+  VO o; float t; o.w=bend(v[i].p.xyz,B,t); o.pos=u.viewProj*float4(o.w,1); o.n=rot(v[i].n.xyz,t); o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.ice=v[i].e.x; o.cave=v[i].e.y; o.lava=v[i].e.z; o.water=v[i].e.w; o.sh=u.lightVP*float4(o.w,1); return o; }
+vertex float4 terrainS(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){ float t; return u.lightVP*float4(bend(v[i].p.xyz,B,t),1); }
 
 fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n); float3 V=u.cam.xyz-in.w; float dist=length(V); V/=dist;
   float t=in.uv.y; float2 xz=in.w.xz;
+  if(in.water>.5){                            // Fluss und Wasserfall
+    bool fall=in.water>1.5; float T=u.params.x; float2 q=fall?float2(in.w.z*1.1,in.w.y*.16+T*1.7):float2(in.w.z*.55,in.w.x*.16+in.uv.x*T*1.1);
+    float a=fbm3(q*1.6), b=fbm3(q*float2(3.7,2.1)+float2(3,fall?T*1.1:in.uv.x*T*.8)); float edge=smoothstep(.62,1.0,abs(in.uv.y));
+    float foam=fall?smoothstep(.34,.66,a*.55+b*.45+edge*.12):smoothstep(.56,.72,a*.5+b*.5+edge*.30);
+    float3 nn=normalize(n+float3(a-.5,0,b-.5)*(fall?.5:.9)); float fr=.06+.7*pow(1-saturate(dot(nn,V)),4.0);
+    float sh=shadow(in.sh,n,sm,u); float3 lit=u.sunCol.rgb*(.25+.75*saturate(dot(nn,u.sunDir.xyz)))*sh+u.ambSky.rgb*1.3+lamps(in.w,n,u);
+    float3 c=mix(float3(.015,.17,.22),float3(.05,.40,.46),b)*lit; float3 R=reflect(-V,nn); R.y=abs(R.y); if(!fall) c=mix(c,skyColor(R,u,false),fr);
+    c=mix(c,float3(.88,.95,1)*lit,foam*(fall?.95:.8)); return float4(fog(c,in.w,u,1),1); }
   if(in.cave>1.5){                            // Eiswand: tiefes Blau, leuchtende Adern, Glanz
     float dp=in.cave-2; float2 q=float2(in.uv.x*.42,in.w.z*.30); float f=fbm(q), h=fbm(q*3.1+5);
+    if(u.theme.x>.5){                         // Lavahöhle: Basalt mit glühenden Rissen, unten vom Strom beleuchtet
+      float ddx=dfdx(f+h*.4), ddy=dfdy(f+h*.4); float3 a=dfdx(in.w), b=dfdy(in.w), r1=cross(b,n), r2=cross(n,a); float dt=dot(a,r1);
+      n=normalize(abs(dt)*n-sign(dt)*(ddx*r1+ddy*r2)*1.8);
+      float2 k=q*1.5+f*1.8; float v1=abs(vn(k)-.5), v2=abs(vn(k*2.4+3)-.5); float vein=(1-smoothstep(.0,.026,v1))*smoothstep(.42,.62,vn(q*.8+9))+.22*(1-smoothstep(.0,.02,v2));
+      float pulse=.65+.35*sin(u.params.x*1.3+in.w.z*.13+f*6); float low=saturate(n.y*-.2+.5)*exp(-max(in.uv.x>8?16-in.uv.x-0.0:in.uv.x,0.0)*.0);
+      float3 c=mix(float3(.045,.032,.032),float3(.17,.12,.11),smoothstep(.3,.75,f*.6+h*.4))*(float3(1.15,.42,.16)*(.55+.45*low)+lamps(in.w,n,u)*1.3);
+      c+=mix(float3(2.0,.32,.03),float3(3.4,1.2,.15),vein)*vein*pulse*.62*(1-smoothstep(60.0,150.0,dist));
+      float open=1-dp; c+=float3(.3,.2,.2)*(u.sunCol.rgb*.10+u.ambSky.rgb*.5)*open*open;
+      return float4(fog(c,in.w,u,.35),1); }
     float ddx=dfdx(f+h*.35), ddy=dfdy(f+h*.35); float3 a=dfdx(in.w), b=dfdy(in.w), r1=cross(b,n), r2=cross(n,a); float dt=dot(a,r1);
     n=normalize(abs(dt)*n-sign(dt)*(ddx*r1+ddy*r2)*1.3);
     float2 k=q*1.9+f*2.2; float vein=(1-smoothstep(.0,.035,abs(vn(k)-.5)))+.5*(1-smoothstep(.0,.03,abs(vn(k*2.3+3)-.5)));
@@ -90,15 +116,16 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   float e=.12; float a=fbm3(xz*1.7);
   float2 g=float2(fbm3((xz+float2(e,0))*1.7)-a,fbm3((xz+float2(0,e))*1.7)-a)/e;
   n=normalize(n-float3(g.x,0,g.y)*(t>0?.16:.07)*mix(.25,1.0,near));
-  float groom=smoothstep(-.8,-2.5,t);
+  float groom=smoothstep(-.8,-2.5,t)*(1-u.theme.y);
+  if(u.theme.y>.5){ float q=vn(xz*.13), q1=vn((xz+float2(.4,0))*.13), q2=vn((xz+float2(0,.4))*.13); n=normalize(n-float3(q1-q,0,q2-q)*1.3*mix(.3,1.0,near)); }
   float ph=in.uv.x*24.0; float aa=1-smoothstep(.6,2.2,fwidth(ph));
   float patch=smoothstep(.38,.55,vn(xz*float2(.12,.03)));
   n=normalize(n+float3(cos(ph)*.17*groom*aa*patch,0,0));
   float tr=0; for(int i=0;i<3;i++){ float c=float(i)*4.1-4.2+3.2*sin(in.w.z*.037+float(i)*2.3)+1.2*sin(in.w.z*.11+float(i)); tr+=exp(-pow((in.uv.x-c)*7,2)); }
-  float3 alb=float3(.90,.93,.98)*mix(.93,1.0,a);
+  float3 alb=mix(float3(.90,.93,.98),float3(.74,.70,.70),u.theme.x*smoothstep(.35,.7,vn(xz*.21)))*mix(.93,1.0,a);
   alb*=1-.16*saturate(tr)*groom*(1-smoothstep(50.0,130.0,dist));
-  float rk=smoothstep(.60,.50,normalize(in.n).y+(fbm3(xz*.22)-.5)*.35)*smoothstep(8.0,16.0,t);
-  float3 rock=mix(float3(.13,.115,.11),float3(.30,.27,.25),fbm3(float2(xz.x+xz.y,in.w.y*2.5)*.5));
+  float ln0=u.theme.x; float rk=smoothstep(mix(.60,.93,ln0),mix(.50,.80,ln0),normalize(in.n).y+(fbm3(xz*.22)-.5)*.35)*smoothstep(mix(8.0,3.0,ln0),mix(16.0,9.0,ln0),t); float gg=saturate(-in.water); rk=max(rk,smoothstep(.0,.12,gg)*smoothstep(.93,.80,normalize(in.n).y));
+  float3 rock=mix(float3(.13,.115,.11),float3(.30,.27,.25),fbm3(float2(xz.x+xz.y,in.w.y*2.5)*.5)); rock=mix(rock,rock*float3(.36,.30,.30),ln0);
   alb=mix(alb,rock,rk);
   float pn=smoothstep(.25,.62,vn(float2(in.uv.x*1.1,in.w.z*.09))*.6+vn(float2(in.uv.x*5,in.w.z*.35))*.4); alb=mix(alb,in.c.rgb/max(in.c.a,.001)*mix(.8,1.15,a),saturate(in.c.a)*pn*.85*(1-rk));
   // blankes Eis: blau, spiegelnd, mit Rissen und Luftblasen
@@ -111,44 +138,51 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   }
   float lw=max(fwidth(t),.02);
   float line=smoothstep(-1.0-lw,-1.0,t)*(1-smoothstep(-.6,-.6+lw,t))*(.65+.35*vn(xz*6));
-  alb=mix(alb,in.uv.x>0?float3(.05,.2,.8):float3(.85,.08,.1),line*.85);
+  alb=mix(alb,in.uv.x>0?float3(.05,.2,.8):float3(.85,.08,.1),line*.85*(1-u.theme.y)*step(gg,.02));
   float cv=saturate(in.cave); float sh=shadow(in.sh,n,sm,u)*(1-cv);
   float nl=dot(n,u.sunDir.xyz); float dif=saturate(mix(nl,nl*.8+.2,.35*(1-rk)));
   float3 amb=mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5);
-  amb=mix(amb,float3(.03,.15,.27)*mix(1.0,.6,u.params.y)*(.7+.6*vn(in.w.xz*.12)),cv);
+  amb=mix(amb,mix(float3(.03,.15,.27)*mix(1.0,.6,u.params.y),float3(.20,.075,.035),u.theme.x)*(.7+.6*vn(in.w.xz*.12)),cv); if(u.theme.x>.5) alb*=1-.55*cv;
   float3 c=alb*(u.sunCol.rgb*dif*sh+amb+lamps(in.w,n,u));
   float3 H=normalize(V+u.sunDir.xyz);
   c+=u.sunCol.rgb*sh*pow(saturate(dot(n,H)),40.0)*.12*(1-rk);
   if(ic>0){ float fr=.10+.75*pow(1-saturate(dot(n,V)),4.0); float3 R=reflect(-V,n); R.y=abs(R.y);
     c=mix(c,mix(skyColor(R,u,false),float3(.05,.38,.62),cv),fr*ic*.85); c+=u.sunCol.rgb*sh*ic*pow(saturate(dot(n,H)),220.0)*2.2; c+=float3(.0,.05,.10)*ic*(1-u.params.y*.6); }
+  if(ln0>.5&&t>0){                            // glühende Risse im Fels, Lavaströme mit warmem Saum
+    float2 k=xz*.16+fbm3(xz*.09)*2.4; float v=(1-smoothstep(.0,.035,abs(vn(k)-.5)))*smoothstep(.45,.6,vn(xz*.035+4));
+    c+=float3(2.2,.42,.04)*v*rk*(.6+.4*sin(u.params.x*.9+xz.x*.2))*smoothstep(10.0,18.0,t)*1.3;
+    float lv=in.lava+(vn(xz*1.3)-.5)*.35*step(.02,in.lava); c*=1-.8*smoothstep(.12,.4,lv); c+=float3(1.1,.26,.03)*smoothstep(.02,.45,in.lava)*.35;
+    c=mix(c,lavaC(xz*.55,u.params.x),smoothstep(.42,.55,lv)); }
   float2 sp=xz*38; float s=h21(floor(sp)); float tw=saturate(sin(s*400+dot(V,float3(90,70,80))));
   c+=u.sunCol.rgb*step(.992,s)*pow(tw,6)*smoothstep(.45,.1,length(fract(sp)-.5))*sh*(1-smoothstep(6.0,22.0,dist))*2.2*(1-rk);
   return float4(fog(c,in.w,u,1),1);
 }
 // Bergkulisse
 vertex VO mountV(uint i [[vertex_id]], const device TV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
-  VO o; o.w=v[i].p.xyz+float3(u.cam.x,u.cam.y,u.cam.z); o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=v[i].p.xz; o.c=v[i].p.y; o.sh=0; return o; }
+  VO o; o.w=v[i].p.xyz+float3(u.cam.x,u.cam.y,u.cam.z); o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=v[i].p.xz; o.c=v[i].p.y; o.sh=0; o.lava=v[i].e.x; return o; }
 fragment float4 mountF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
   float2 p=in.uv*.012; float e=.35; float a=fbm(p);
   float2 g=float2(fbm(p+float2(e,0))-a,fbm(p+float2(0,e))-a)/e;
   float3 n=normalize(normalize(in.n)-float3(g.x,0,g.y)*2.6);
   float rk=smoothstep(.70,.52,n.y+(fbm(p*3)-.5)*.45);
-  float3 alb=mix(float3(.90,.93,1),float3(.13,.14,.19),rk*.92);
+  float3 alb=mix(float3(.90,.93,1)*(1-.45*u.theme.x),float3(.13,.14,.19)*(1-.6*u.theme.x),max(rk*.92,u.theme.x*.7));
   float forest=smoothstep(60.0,-120.0,in.c.x+(fbm(p*2)-.5)*260);
   alb=mix(alb,float3(.10,.14,.15),forest*step(.42,vn(p*14))*.8);
   float3 c=alb*(u.sunCol.rgb*saturate(dot(n,u.sunDir.xyz))+mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5));
   float3 f=fog(c,in.w,u,mix(.17,.24,u.params.y));
+  if(in.lava>.01) f+=lavaC(in.uv*.03,u.params.x)*smoothstep(.25,.8,in.lava)*1.1;
   return float4(mix(f,skyColor(normalize(float3(in.w.x-u.cam.x,40,in.w.z-u.cam.z)),u,false),smoothstep(-60.0,-330.0,in.c.x)),1);
 }
-vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]]){
-  VO o; float4x4 m=I[k].m; float4 w=m*float4(float3(v[i].p),1);
+vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
+  VO o; float4x4 m=I[k].m; float bt; float4 w=float4(bend((m*float4(float3(v[i].p),1)).xyz,B,bt),1);
   float3 s=float3(length_squared(m[0].xyz),length_squared(m[1].xyz),length_squared(m[2].xyz));
-  o.w=w.xyz; o.pos=u.viewProj*w; o.n=float3x3(m[0].xyz,m[1].xyz,m[2].xyz)*(float3(v[i].n)/s);
+  o.w=w.xyz; o.pos=u.viewProj*w; o.n=rot(float3x3(m[0].xyz,m[1].xyz,m[2].xyz)*(float3(v[i].n)/s),bt);
   o.uv=float2(v[i].p[0]+v[i].p[2],v[i].p[1]); o.c=I[k].c; o.sh=u.lightVP*w; return o; }
-vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]]){
-  return u.lightVP*(I[k].m*float4(float3(v[i].p),1)); }
+vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
+  float t; return u.lightVP*float4(bend((I[k].m*float4(float3(v[i].p),1)).xyz,B,t),1); }
 fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n), V=normalize(u.cam.xyz-in.w); float m=in.c.a; float3 alb=in.c.rgb;
+  if(m>6.5) return float4(fog(lavaC(float2(in.w.x+in.w.z,in.w.y*.55+u.params.x*.9)*.8,u.params.x),in.w,u,.6),1);
   if(m>2.5&&m<3.5) return float4(fog(alb*mix(1.0,3.2,u.params.y),in.w,u,1),1);
   float cd=length(u.cam.xyz-in.w); if(m>1.5&&m<2.5&&cd<7&&h21(floor(in.pos.xy))>smoothstep(2.5,7.0,cd)) discard_fragment();
   if(m>1.5&&m<2.5){ float s=smoothstep(.12,.55,n.y+(vn(in.w.xz*2.3+in.w.y)-.5)*.55); alb=mix(alb,float3(.9,.94,1),s); }
@@ -169,9 +203,9 @@ fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], de
 }
 struct FV { float4 p,n,c,c2; };
 struct FO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 c2; float4 sh; float mat [[flat]]; };
-vertex FO figV(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
-  FO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.c2=v[i].c2; o.sh=u.lightVP*float4(o.w,1); o.mat=v[i].c.w; return o; }
-vertex float4 figS(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){ return u.lightVP*float4(v[i].p.xyz,1); }
+vertex FO figV(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){
+  FO o; float t; o.w=bend(v[i].p.xyz,B,t); o.pos=u.viewProj*float4(o.w,1); o.n=rot(v[i].n.xyz,t); o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.c2=v[i].c2; o.sh=u.lightVP*float4(o.w,1); o.mat=v[i].c.w; return o; }
+vertex float4 figS(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){ float t; return u.lightVP*float4(bend(v[i].p.xyz,B,t),1); }
 // Relief aus einer Höhenfunktion über Bildschirm-Ableitungen
 static float3 bump(float3 n, float3 w, float h){
   float3 a=dfdx(w), b=dfdy(w), r1=cross(b,n), r2=cross(n,a); float det=dot(a,r1);
@@ -230,16 +264,21 @@ vertex SO fullV(uint i [[vertex_id]]){ SO o; float2 p=float2((i<<1)&2,i&2); o.po
 fragment float4 skyF(SO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
   float4 a=u.invViewProj*float4(in.uv.x*2-1,1-in.uv.y*2,1,1); return float4(skyColor(normalize(a.xyz/a.w-u.cam.xyz),u,true),1); }
 
-vertex VO partV(uint i [[vertex_id]], uint k [[instance_id]], const device Part* P [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
-  VO o; float2 q=float2(i&1,i>>1)*2-1; float3 w=P[k].ps.xyz+(u.camRight.xyz*q.x+u.camUp.xyz*q.y)*P[k].ps.w;
+vertex VO partV(uint i [[vertex_id]], uint k [[instance_id]], const device Part* P [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){
+  VO o; float t; float2 q=float2(i&1,i>>1)*2-1; float3 w=(P[k].ps.w>100?u.cam.xyz+P[k].ps.xyz:bend(P[k].ps.xyz,B,t))+(u.camRight.xyz*q.x+u.camUp.xyz*q.y)*P[k].ps.w;
   o.w=w; o.pos=u.viewProj*float4(w,1); o.uv=q; o.c=P[k].c; o.n=UP3; o.sh=0; return o; }
 fragment float4 partF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
   float a=saturate(1-length(in.uv)); a*=a*(3-2*a); float al=abs(in.c.a);
   float3 c=in.c.a<0?in.c.rgb*4:in.c.rgb*(u.sunCol.rgb*.55+u.ambSky.rgb+lamps(in.w,float3(0,1,0),u));
   return float4(c,1)*a*al; }
-vertex VO trailV(uint i [[vertex_id]], const device Part* P [[buffer(0)]], constant Uniforms& u [[buffer(1)]]){
-  VO o; o.w=P[i].ps.xyz; o.pos=u.viewProj*float4(o.w,1); o.pos.z-=.0002*o.pos.w; o.uv=float2(P[i].ps.w,0); o.c=P[i].c; o.n=UP3; o.sh=0; return o; }
+vertex VO trailV(uint i [[vertex_id]], const device Part* P [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){
+  VO o; float t; o.w=bend(P[i].ps.xyz,B,t); o.pos=u.viewProj*float4(o.w,1); o.pos.z-=.0002*o.pos.w; o.uv=float2(P[i].ps.w,0); o.c=P[i].c; if(o.c.a>1.001) o.c.rgb=rot(o.c.rgb*2-1,t)*.5+.5; o.n=UP3; o.sh=0; return o; }
 fragment float4 trailF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
+  if(in.c.a>1.001){                           // Rinne im Tiefschnee: beleuchtete und beschattete Flanke
+    float U=in.uv.x, k=(in.c.a-1)*(1-smoothstep(.88,1.0,abs(U))); float3 sd=normalize(in.c.rgb*2-1); float w=(vn(in.w.xz*5)-.5)*.16; U+=w;
+    float q=abs(U)-.68; float s=7.0*U*exp(-4.2*U*U)-sign(U)*13.0*q*exp(-26*q*q); float3 n=normalize(float3(0,1,0)-sd*s*.42);
+    float dl=(dot(n,u.sunDir.xyz)-u.sunDir.y); float dark=saturate(max(-dl,0.0)*1.15+.30*exp(-5*U*U))*k*.78;
+    return float4(u.sunCol.rgb*max(dl,0.0)*.45*k+u.ambSky.rgb*dark*.55,dark); }
   if(in.c.a<0){ float g=-in.c.a*pow(saturate(1-abs(in.uv.x)),1.5); return float4(in.c.rgb*3.2+pow(saturate(1-abs(in.uv.x)*1.6),3)*2.5,.6)*g; }
   float a=in.c.a*(1-smoothstep(.55,1.0,abs(in.uv.x))); return float4(u.ambSky.rgb*in.c.rgb,1)*a; }
 

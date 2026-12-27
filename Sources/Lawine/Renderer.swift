@@ -5,7 +5,7 @@ import simd
 
 struct Uniforms {
     var viewProj = M4(), lightVP = M4(), invViewProj = M4()
-    var cam = V4(), sunDir = V4(), sunCol = V4(), ambSky = V4(), ambGround = V4(), skyTop = V4(), skyHor = V4(), params = V4(), camRight = V4(), camUp = V4()
+    var cam = V4(), sunDir = V4(), sunCol = V4(), ambSky = V4(), ambGround = V4(), skyTop = V4(), skyHor = V4(), params = V4(), camRight = V4(), camUp = V4(), theme = V4()
     var l0 = V4(), l1 = V4(), l2 = V4(), l3 = V4(), l4 = V4(), l5 = V4(), l6 = V4(), l7 = V4()
 }
 struct Camera { var eye = V3(0, 5, 10), target = V3(), up = UP, fov: Float = 1.1 }
@@ -29,6 +29,22 @@ final class Renderer {
     private var staticZ: [[Float]]
     private var dyn: [MTLBuffer] = []
     private var slot = 0
+    private var bendBuf: MTLBuffer!, chunkBall: [V4] = [], blockBall: [Int: V4] = [:]
+    private static let block: Float = 60
+    /// Biegetabelle für die Shader und Hüllkugeln, damit nur Sichtbares gezeichnet wird
+    private func prepare() {
+        let p = world.course.path, t = [V4(0, 0, 0, Float(p.table.count))] + p.table + [p.table.last!]
+        bendBuf = t.withUnsafeBytes { dev.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! }
+        func ball(_ q: [V3], _ pad: Float) -> V4 {
+            guard var lo = q.first else { return V4() }; var hi = lo
+            for v in q { lo = simd_min(lo, v); hi = simd_max(hi, v) }
+            return V4((lo + hi) / 2, simd_length(hi - lo) / 2 + pad)
+        }
+        chunkBall = world.chunks.map { c in ball(stride(from: c.start, to: c.start + c.count, by: 31).map { let v = world.tv[Int(world.ti[$0])].p; return p.bend(V3(v.x, v.y, v.z)) }, 8) }
+        var g: [Int: [V3]] = [:]
+        for l in world.statics.l { for i in l { let q = i.m.columns.3; g[Int(floor(-q.z / Self.block)), default: []].append(p.bend(V3(q.x, q.y, q.z))) } }
+        blockBall = g.mapValues { ball($0, 34) }
+    }
     private let sem = DispatchSemaphore(value: 3)
     private let shadowTex: MTLTexture
     private var msaa, depth, hdr, half, bloom: MTLTexture!
@@ -75,6 +91,7 @@ final class Renderer {
             }
             pso[name] = try dev.makeRenderPipelineState(descriptor: p)
         }
+        prepare()
         try make("terrain", "terrainV", "terrainF"); try make("mesh", "meshV", "meshF"); try make("mount", "mountV", "mountF"); try make("sky", "fullV", "skyF")
         try make("fig", "figV", "figF"); try make("part", "partV", "partF", blend: true); try make("trail", "trailV", "trailF", blend: true)
         try make("terrainS", "terrainS", nil, kind: 1); try make("meshS", "meshS", nil, kind: 1); try make("figS", "figS", nil, kind: 1)
@@ -84,7 +101,7 @@ final class Renderer {
     func setWorld(_ w: World) {
         func buf<T>(_ a: [T]) -> MTLBuffer { a.withUnsafeBytes { dev.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! } }
         world = w; tvb = buf(w.tv); tib = buf(w.ti); mvb = buf(w.mv); mib = buf(w.mi)
-        statics = w.statics.l.map { $0.isEmpty ? nil : buf($0) }; staticZ = w.statics.l.map { $0.map { -$0.m.columns.3.z } }
+        statics = w.statics.l.map { $0.isEmpty ? nil : buf($0) }; staticZ = w.statics.l.map { $0.map { -$0.m.columns.3.z } }; prepare()
     }
     private func resize(_ w: Int, _ h: Int) {
         if hdr != nil && hdr.width == w && hdr.height == h { return }
@@ -114,7 +131,8 @@ final class Renderer {
             a.withUnsafeBytes { db.contents().advanced(by: off).copyMemory(from: $0.baseAddress!, byteCount: n) }
             let o = off; off = (off + n + 255) & ~255; return o
         }
-        let aspect = Float(target.width) / Float(target.height), c = f.cam
+        let aspect = Float(target.width) / Float(target.height), flat = f.cam, path = world.course.path
+        var c = flat; c.eye = path.bend(flat.eye); c.target = path.bend(flat.target); c.up = path.turn(flat.up, -flat.eye.z)
         let view = lookAt(eye: c.eye, target: c.target, up: c.up)
         var u = Uniforms()
         u.viewProj = perspective(fovY: c.fov, aspect: aspect, near: 0.25, far: 4200) * view
@@ -122,7 +140,7 @@ final class Renderer {
         let sun = simd_normalize(f.mood.sun), R: Float = 78
         // Schattenkarte am Texelraster ausrichten, damit nichts flimmert
         let fw = safeNorm(V3(c.target.x - c.eye.x, 0, c.target.z - c.eye.z), V3(0, 0, -1))
-        let lv = lookAt(eye: sun, target: V3(), up: UP), foc = f.focus + fw * 48
+        let lv = lookAt(eye: sun, target: V3(), up: UP), foc = path.bend(f.focus) + fw * 48
         var lc = lv * V4(foc, 1); let tx = 2 * R / 3072
         lc.x = floor(lc.x / tx) * tx; lc.y = floor(lc.y / tx) * tx
         u.lightVP = ortho(R, near: -260, far: 260) * translation(-V3(lc.x, lc.y, lc.z)) * lv
@@ -130,8 +148,9 @@ final class Renderer {
         u.cam = V4(c.eye, 1); u.sunDir = V4(sun, 0); u.sunCol = V4(m.sunCol, 0); u.ambSky = V4(m.sky, 0); u.ambGround = V4(m.ground, 0)
         u.skyTop = V4(m.top, 0); u.skyHor = V4(m.hor, 0); u.params = V4(f.time, m.night, m.fog, m.aurora)
         u.camRight = V4(view.columns.0.x, view.columns.1.x, view.columns.2.x, 0); u.camUp = V4(view.columns.0.y, view.columns.1.y, view.columns.2.y, 0)
-        if m.night > 0 {
-            let near = world.lamps.sorted { simd_distance_squared($0, foc) < simd_distance_squared($1, foc) }.prefix(8).map { V4($0, 1.5) }
+        u.theme = V4(world.course.track.theme == .lava ? 1 : 0, world.course.track.theme == .powder ? 1 : 0, 0, 0)
+        if m.night > 0 || u.theme.x > 0 {
+            let near = world.lamps.sorted { simd_distance_squared($0, f.focus) < simd_distance_squared($1, f.focus) }.prefix(8).map { V4(path.bend($0), u.theme.x > 0 ? 0.6 : 1.5) }
             withUnsafeMutablePointer(to: &u.l0) { p in for (i, l) in near.enumerated() { p[i] = l } }
         }
         let lists = f.list.l.map { push($0) }, po = push(f.parts), to = push(f.trails), fv = push(f.list.fig.v), fi = push(f.list.fig.i)
@@ -140,9 +159,17 @@ final class Renderer {
             e.setRenderPipelineState(pso[p]!); e.setVertexBuffer(db, offset: fv, index: 0)
             e.drawIndexedPrimitives(type: .triangle, indexCount: f.list.fig.i.count, indexType: .uint32, indexBuffer: db, indexBufferOffset: fi)
         }
-        let dc = -c.eye.z, back = fw.z > 0.3
+        let dc = -flat.eye.z, back = flat.target.z - flat.eye.z > 0.3 * simd_length(flat.target - flat.eye), curvy = !path.turns.isEmpty
+        let vp = u.viewProj.transpose, planes = [vp.columns.3 + vp.columns.0, vp.columns.3 - vp.columns.0, vp.columns.3 + vp.columns.1, vp.columns.3 - vp.columns.1].map { $0 / simd_length(V3($0.x, $0.y, $0.z)) }
+        func seen(_ b: V4) -> Bool { planes.allSatisfy { simd_dot($0, V4(b.x, b.y, b.z, 1)) > -b.w } }
         let cb = queue.makeCommandBuffer()!
 
+        /// Zusammenhängende sichtbare Abschnitte entlang der Strecke
+        func visible(_ a: Float, _ b: Float) -> [(Float, Float)] {
+            var out: [(Float, Float)] = [], i = Int(floor(a / Self.block))
+            while Float(i) * Self.block < b { if let s = blockBall[i], seen(s) { let x = Float(i) * Self.block; if let l = out.last, l.1 >= x { out[out.count - 1].1 = x + Self.block } else { out.append((x, x + Self.block)) } }; i += 1 }
+            return out
+        }
         func statDraw(_ e: MTLRenderCommandEncoder, _ a: Float, _ b: Float) {
             for (i, z) in staticZ.enumerated() where !z.isEmpty {
                 func lb(_ v: Float) -> Int { var l = 0, h = z.count; while l < h { let m = (l + h) / 2; if z[m] < v { l = m + 1 } else { h = m } }; return l }
@@ -155,16 +182,16 @@ final class Renderer {
             for (i, o) in lists.enumerated() { if let o { e.setVertexBuffer(db, offset: o, index: 2)
                 e.drawPrimitives(type: .triangle, vertexStart: ranges[i].0, vertexCount: ranges[i].1, instanceCount: f.list.l[i].count) } }
         }
-        func terr(_ e: MTLRenderCommandEncoder, _ a: Float, _ b: Float) {
+        func terr(_ e: MTLRenderCommandEncoder, _ a: Float, _ b: Float, cull: Bool = false) {
             e.setVertexBuffer(tvb, offset: 0, index: 0)
-            for c in world.chunks where c.d1 > a && c.d0 < b { e.drawIndexedPrimitives(type: .triangle, indexCount: c.count, indexType: .uint32, indexBuffer: tib, indexBufferOffset: c.start * 4) }
+            for (i, c) in world.chunks.enumerated() where c.d1 > a && c.d0 < b && (!cull || seen(chunkBall[i])) { e.drawIndexedPrimitives(type: .triangle, indexCount: c.count, indexType: .uint32, indexBuffer: tib, indexBufferOffset: c.start * 4) }
         }
         let us = MemoryLayout<Uniforms>.stride
         do {
             let p = MTLRenderPassDescriptor(); p.depthAttachment.texture = shadowTex; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .store; p.depthAttachment.clearDepth = 1
             let e = cb.makeRenderCommandEncoder(descriptor: p)!; e.setDepthStencilState(dsOn); e.setDepthClipMode(.clamp); e.setDepthBias(1, slopeScale: 1.5, clamp: 0.01)
             e.setVertexBytes(&u, length: us, index: 1)
-            let fd = -foc.z
+            let fd = -f.focus.z + (back ? -48 : 48); e.setVertexBuffer(bendBuf, offset: 0, index: 3)
             e.setRenderPipelineState(pso["terrainS"]!); terr(e, fd - 130, fd + 130)
             e.setRenderPipelineState(pso["meshS"]!); e.setVertexBuffer(prim, offset: 0, index: 0); statDraw(e, fd - 130, fd + 130); dynDraw(e); figDraw(e, "figS")
             e.endEncoding()
@@ -175,9 +202,9 @@ final class Renderer {
             let e = cb.makeRenderCommandEncoder(descriptor: p)!
             e.setVertexBytes(&u, length: us, index: 1); e.setFragmentBytes(&u, length: us, index: 1); e.setFragmentTexture(shadowTex, index: 0)
             e.setDepthStencilState(dsOn)
-            let a0 = back ? dc - 700 : dc - 60, b0 = back ? dc + 60 : dc + 1100
-            e.setRenderPipelineState(pso["mesh"]!); e.setVertexBuffer(prim, offset: 0, index: 0); dynDraw(e); statDraw(e, a0, b0); figDraw(e, "fig")
-            e.setRenderPipelineState(pso["terrain"]!); terr(e, a0, back ? b0 : dc + 1500)
+            let a0 = back ? dc - 700 : curvy ? dc - 480 : dc - 60, b0 = back ? dc + (curvy ? 480 : 60) : dc + 1100; e.setVertexBuffer(bendBuf, offset: 0, index: 3)
+            e.setRenderPipelineState(pso["mesh"]!); e.setVertexBuffer(prim, offset: 0, index: 0); dynDraw(e); for s in visible(a0, b0) { statDraw(e, s.0, s.1) }; figDraw(e, "fig")
+            e.setRenderPipelineState(pso["terrain"]!); terr(e, a0, back ? b0 : dc + 1500, cull: true)
             e.setRenderPipelineState(pso["mount"]!); e.setVertexBuffer(mvb, offset: 0, index: 0)
             e.drawIndexedPrimitives(type: .triangle, indexCount: world.mi.count, indexType: .uint32, indexBuffer: mib, indexBufferOffset: 0)
             e.setDepthStencilState(dsSky); e.setRenderPipelineState(pso["sky"]!); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

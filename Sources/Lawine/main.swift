@@ -39,6 +39,33 @@ if args.contains("--solidtest") {
     }
     exit(bad == 0 ? 0 : 1)
 }
+// Kurventest: genug Abstand zwischen den Streckenteilen, Umrechnung hin und zurück, Querfeldein-Sprünge
+if args.contains("--bendtest") {
+    var bad = 0
+    for ti in Track.all.indices {
+        let c = Course(ti); var tight: Float = 999, err: Float = 0, seam: Float = 0
+        for d in stride(from: Float(0), to: c.length, by: 5) {
+            for s in [Float(-1), 1] {
+                let L = c.path.lim(d, s); tight = min(tight, L - (s * c.center(d) + c.halfW(d)))
+                let p = V3(s * min(L * 0.85, 60), 0, -d), u = c.path.unbend(c.path.bend(p), near: d + 9); err = max(err, abs(u.x - p.x) + abs(u.d - d))
+                if L < 150 && !c.path.turning(d, 6, 6) { let w = c.path.bend(V3(s * L, 0, -d)), o = c.path.unbend(w, near: c.path.mate(d, s)); if abs(o.d - d) > 12 { let v = abs(c.terrain(o.x, o.d) - c.terrain(s * L, d)); if v > 20 { print("  Naht \(Int(v)) m: d=\(Int(d)) x=\(Int(s * L)) -> d=\(Int(o.d)) x=\(Int(o.x)), Grenze dort \(Int(c.path.lim(o.d, o.x)))") }; seam = max(seam, v) } }
+            }
+        }
+        var cross = 0, tried = 0
+        for t in c.path.turns where abs(t.k) * (t.b - t.a) > 2.4 {      // von der oberen Geraden nach innen über den Hang
+            for off in [Float(12), 30, 50] {
+                let d = t.a - off, s: Float = t.k > 0 ? 1 : -1, r = Rider(course: c); guard c.path.lim(d, s) < 170 else { continue }
+                r.place(d: d, speed: 26); r.pos.x = c.center(d) + s * (c.halfW(d) + 2); r.pos.y = c.terrain(r.pos.x, d); r.prevPos = r.pos; r.heading = s * 1.35; r.vel = yawDir(r.heading) * 26; tried += 1
+                for _ in 0..<240 * 14 { r.step(1 / 240, Controls()); if r.warp.n > 0 { break } }
+                if r.warp.n > 0 && r.warp.to > d { cross += 1 }
+            }
+        }
+        let deg = c.path.turns.map { Int(($0.k * ($0.b - $0.a - Turn.ramp) * 180 / .pi).rounded()) }
+        print("\(Track.all[ti].name): Kurven \(deg), engster Rand \(Int(tight)) m, Umrechnung ±\(err) m, Naht \(seam) m, Querfeldein \(cross)/\(tried), \(c.kickers.count) Schanzen, \(c.rails.count) Schienen, \(c.caves.count) Höhlen")
+        if tight < 2 || err > 0.6 || c.path.turns.count < 3 { bad += 1 }
+    }
+    exit(bad == 0 ? 0 : 1)
+}
 // Eistest: gleiche Abfahrt mit und ohne Eis
 if args.contains("--icetest") {
     for ti in Track.all.indices {
@@ -94,13 +121,13 @@ if args.contains("--cavetest") {
                 var ok = true, t = 0
                 while r.d < k.b + 5 && t < 240 * 25 { var q = Controls(); q.jump = t % 200 < 100; r.step(1 / 240, q); t += 1
                     if r.d > k.a + 1 && r.d < k.b - 1 && (abs(r.pos.x - c.center(r.d)) > c.caveR(r.d) || r.pos.y > c.ceiling(r.pos.x, r.d) + 0.2 || r.pos.y < c.terrain(r.pos.x, r.d) - 0.5) { ok = false } }
-                if ok && r.d >= k.b + 5 { inside += 1 }
+                if ok && r.d >= k.b + 5 { inside += 1 } else { print("  innen \(Int(k.a)) off \(off) ang \(ang): d=\(r.d) \(r.mode) v=\(r.speed) quer=\(r.pos.x - c.center(r.d)) t=\(Float(t) / 240)") }
             } }
             for off in [Float(-6), 0, 6] {
                 let r = Rider(course: c), d = k.a + 10; r.place(d: d, speed: 28); r.pos.x += off; r.pos.y = c.roofY(r.pos.x, d) + 4; r.prevPos = r.pos; n += 1
                 var ok = true, t = 0
-                while r.d < k.b - 2 && t < 240 * 25 { r.step(1 / 240, Controls()); t += 1; if r.d < k.b - 2 && r.pos.y < c.roofY(r.pos.x, r.d) - 0.8 { ok = false } }
-                if ok && r.d >= k.b - 2 { roof += 1 }
+                while r.d < k.b - 2 && t < 240 * 25 { r.step(1 / 240, Controls()); t += 1; if r.d < k.b - 2 && r.pos.y < c.roofY(r.pos.x, r.d) - 0.8 { if ok && args.contains("--trace") { print("    durchs Dach: d=\(r.d) quer=\(r.pos.x - c.center(r.d)) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) Decke-Dach=\(c.ceiling(r.pos.x, r.d) - c.roofY(r.pos.x, r.d)) R=\(c.caveR(r.d)) \(r.mode) vy=\(r.vel.y) crashes=\(r.crashes)") }; ok = false } }
+                if ok && r.d >= k.b - 2 { roof += 1 } else { print("  Dach \(Int(k.a)) off \(off): d=\(r.d) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) \(r.mode) v=\(r.speed) quer=\(r.pos.x - c.center(r.d)) t=\(Float(t) / 240)") }
             }
         }
         print("\(Track.all[ti].name): Höhlen \(c.caves.map { "\(Int($0.a))-\(Int($0.b))" }), \(c.kickers.count) Schanzen, innen \(inside) + Dach \(roof) von \(n) sauber"); bad += n - inside - roof; if c.caves.isEmpty { bad += 1 }
@@ -145,7 +172,7 @@ if let dir = arg("--grabsheet") {
     }
     usleep(100_000); exit(0)
 }
-// Bilder: --shots ordner --at 5,12,30 --track 0-3 --mood 0-3 [--title | --demo]
+// Bilder: --shots ordner --at 5,12,30 --track 0-7 --mood 0-5 [--title | --demo]
 if let dir = arg("--shots") {
     let dir_ = dir
     let g = Game(track: Int(arg("--track") ?? "0")!), R = try Renderer(world: g.world), hud = HUD()
