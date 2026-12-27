@@ -12,7 +12,16 @@ struct Controls {
 enum Mode { case ground, air, rail, crash }
 enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect }
 
-let grabNames = ["", "Indy", "Melon", "Nose Grab", "Tail Grab"]
+/// Griffe: 1-4 mit einer Taste, 5-10 mit zwei Tasten gleichzeitig
+let grabNames = ["", "Indy", "Melon", "Nose Grab", "Tail Grab", "Mute", "Stalefish", "Crail", "Seatbelt", "Truck Driver", "Rocket Air"]
+let grabBase = [0, 250, 250, 350, 350, 500, 600, 700, 700, 900, 800]
+/// Tasten je Griff: 1 = J/R1, 2 = K/L1, 4 = L/L2, 8 = I/R2
+let grabKeys = [0, 1, 2, 4, 8, 6, 9, 5, 10, 3, 12]
+func grabFor(_ mask: Int) -> Int {
+    if let g = grabKeys.firstIndex(of: mask) { return g }
+    for m in [3, 12, 6, 9, 5, 10] where mask & m == m { return grabKeys.firstIndex(of: m)! }      // drei Tasten: ein passendes Paar
+    return 0
+}
 var uberNames: [String] { ["", "PROPELLER", tr("SUPERFLUG", "SUPERFLIGHT"), tr("UMLAUFBAHN", "ORBIT"), tr("LUFTLÄUFER", "AIRWALKER")] }
 let uberWord = Array("LAWINE")
 
@@ -38,7 +47,7 @@ final class Rider {
     // Luft
     var airTime: Float = 0, tti: Float = 1, spinRate: Float = 0, flipRate: Float = 0
     var spinAcc: Float = 0, flipAcc: Float = 0
-    var grab = 0, grabTimes = [Float](repeating: 0, count: 5), grabBlend: Float = 0
+    var grab = 0, grabTimes = [Float](repeating: 0, count: 11), grabSeen = Set<Int>(), grabBlend: Float = 0
     var uber = 0, uberT: Float = 0, uberBlend: Float = 0, uberReleasing = false, ubersDone: [Int] = []
     var airBlend: Float = 0
     private var launchYaw: Float = 0
@@ -205,7 +214,7 @@ final class Rider {
     private func startAir() {
         mode = .air; airTime = 0; charge = 0; jumpHeld = false
         spinRate = 0; flipRate = 0; spinAcc = 0; flipAcc = 0
-        grab = 0; grabTimes = [0, 0, 0, 0, 0]; uber = 0; uberT = 0; uberReleasing = false; ubersDone = []; style = 0
+        grab = 0; grabTimes = [Float](repeating: 0, count: 11); uber = 0; uberT = 0; uberReleasing = false; ubersDone = []; style = 0
         launchYaw = yawOf(vel); slip = 0
         tti = timeToGround()
         if tti > 2 { events.append(.bigAir) }
@@ -271,7 +280,7 @@ final class Rider {
             if uberT > 0.75 && !held && !uberReleasing { uberReleasing = true; ubersDone.append(uber) }
             if uberReleasing && uberBlend < 0.12 { uber = 0; uberReleasing = false }
         } else if c.uber && uberReady && airTime > 0.12 {
-            uber = c.grab > 0 ? c.grab : 1 + (tricksLanded + ubersDone.count) % 4
+            uber = c.grab > 0 ? (c.grab - 1) % 4 + 1 : 1 + (tricksLanded + ubersDone.count) % 4
             uberT = 0; uberReleasing = false; grab = 0
         } else {
             grab = c.grab
@@ -331,7 +340,8 @@ final class Rider {
             pts += 900 * flips * flips
         }
         if spins >= 180 { names.append("\(spins)"); pts += spins * 2 + (spins / 360) * (spins / 360) * 250 }
-        for i in 1...4 where grabTimes[i] > 0.2 { names.append(grabNames[i]); pts += 250 + Int(grabTimes[i] * 500) }
+        let held = heldGrabs
+        names += held.map { grabNames[$0] }; pts += grabPoints; grabSeen.formUnion(held)
         if names.isEmpty {
             guard airTime > 1.4 else { return }
             names = ["Big Air"]; pts = Int(airTime * 150)
@@ -341,12 +351,20 @@ final class Rider {
         if !ubersDone.isEmpty { freeBoost = 5; meter = 1 }     // gelandeter Über-Trick: kurz endloser Boost
         add(names.joined(separator: " + "), pts / 10 * 10)
     }
+    static let newGrab = 400
+    var heldGrabs: [Int] { (1...10).filter { grabTimes[$0] > 0.25 } }
+    /// Grundwert + Haltezeit + Bonus für jeden im Rennen neuen Griff; jeder weitere Griff im selben Sprung +50 % auf alles
+    var grabPoints: Int {
+        let h = heldGrabs
+        let sum = h.reduce(0) { $0 + grabBase[$1] + Int(grabTimes[$1] * 500) + (grabSeen.contains($1) ? 0 : Self.newGrab) }
+        return sum * (1 + max(h.count, 1)) / 2
+    }
     /// Punktestand des laufenden Flugs für die Live-Anzeige
     var airPoints: Int {
         var p = Float(ubersDone.count) * 3500 + (uber > 0 ? min(uberT / 0.75, 1) * 3500 : 0) + style
         let f = abs(flipAcc) / (2 * .pi), s = abs(spinAcc) / .pi * 180
         p += 900 * f * max(f, 1) + s * 2 + (s / 360) * (s / 360) * 250
-        for i in 1...4 where grabTimes[i] > 0.2 { p += 250 + grabTimes[i] * 500 }
+        p += Float(grabPoints)
         return Int(p) / 10 * 10
     }
     private func add(_ name: String, _ pts: Int) {
@@ -462,6 +480,7 @@ final class Rider {
 
 /// Fährt selbst: für den Titelbildschirm und die Selbsttests.
 struct Autopilot {
+    static var force = 0          // nur für die Griff-Bilder
     var g = RNG(99), plan = 0, wasAir = false, useAlt = true, lane: Float = 0
     mutating func controls(_ r: Rider) -> Controls {
         var c = Controls()
@@ -485,13 +504,14 @@ struct Autopilot {
             c.boost = r.meter > 0.6 && !r.uberReady
         case .air:
             if !wasAir { wasAir = true; plan = Int(g.next() * 5.99) }
+            if Self.force > 0 { c.grab = r.airTime > 0.25 ? Self.force : 0; return c }
             let safe: Float = 0.75
             if r.tti > safe {
                 let long = r.tti + r.airTime > 1.7
                 if plan % 3 == 0 && long && abs(r.flipAcc) < 5.6 { c.pitch = plan == 0 ? -1 : 1 }
                 if plan % 3 != 0 || !long { c.steer = plan % 2 == 0 ? 1 : -1 }
                 if r.uberReady && (r.tti > 1.25 || r.uber > 0) { c.uber = true; c.grab = r.uber > 0 ? r.uber : 1 + plan % 4 }
-                else if r.airTime > 0.25 { c.grab = 1 + plan % 4 }
+                else if r.airTime > 0.25 { c.grab = 1 + (plan * 3 + r.tricksLanded + Int(r.airTime / 0.9) * 4) % 10 }
             }
         case .rail: c.steer = plan % 2 == 0 ? 1 : 0
         case .crash: break

@@ -18,6 +18,12 @@
 - Demo mode after 15 seconds without input, including the keys being pressed
 - English and German
 
+## Download
+
+Get `Lawine.zip` from the [latest release](https://github.com/ghaslbe/lawine/releases/latest), unzip it and open `Lawine.app`. Requires an Apple Silicon Mac with macOS 13 or later.
+
+The app is not notarized by Apple, so macOS blocks it the first time. Open System Settings > Privacy & Security and choose "Open Anyway".
+
 ## Build and run
 
 Requires macOS 13 or later and Xcode (Swift 5.9+). Developed and tested on an Apple Silicon Mac.
@@ -36,11 +42,13 @@ open Lawine.app
 | Arrows / WASD | Steer, tuck, brake; spins and flips in the air. In the menu: track and light |
 | Space | Hold to charge, release to jump. Steer while holding to pre-wind a spin |
 | Shift | Boost |
-| J K L I | Grabs; with Shift and a full bar: uber tricks |
+| J K L I | Four grabs, two keys together for six more; with Shift and a full bar: uber tricks |
 | R / P / M / N | Back on track, pause, music on/off, next song |
 | T / G | In the menu: choose music, switch language |
 
-Game controllers are supported in code but have not been tested yet.
+Holding a grab longer, a grab you have not used in this race, and several grabs in one jump all earn extra points.
+
+**Controller** (for example a PS4 controller, paired over Bluetooth in System Settings): left stick to steer, spin and flip, Cross to jump, L1 R1 L2 R2 for grabs (two together for more), Square to boost and, with a grab, uber tricks, Triangle to reset, Options to pause. Not yet tested with real hardware.
 
 **Your own music:** put audio files into a folder named `mp3` next to `Lawine.app` and pick them in the menu with T.
 
@@ -59,6 +67,8 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
 - `--selftest --track 0-3`: the autopilot rides a full race
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
+- `--grabtest`: grab keys, controller mapping and points
+- `--grabsheet <folder>`: renders every grab
 - `--icetest`: speed gained on each ice patch
 - `--shots <folder> --track 0-3 --mood 0-3 --at 5,12`: renders images
 
@@ -70,15 +80,19 @@ Inspired by the arcade snowboarding games of the early 2000s. This is an indepen
 
 **Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code.
 
-Bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder neuer, Xcode).
+Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
+
+Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder neuer, Xcode).
 
 | Taste | Aktion |
 |---|---|
 | Pfeile / WASD | Lenken, Hocke, Bremsen; in der Luft Spins und Flips. Im Menü: Strecke und Licht |
 | Leertaste | Halten zum Aufladen, loslassen zum Springen. Dabei lenken spannt die Drehung vor |
 | Shift | Boost |
-| J K L I | Grabs; mit Shift und voller Leiste Über-Tricks |
+| J K L I | Vier Grabs, zwei Tasten zusammen ergeben sechs weitere; mit Shift und voller Leiste Über-Tricks |
 | R / P / M / N | Zurück auf die Piste, Pause, Musik an/aus, nächstes Lied |
 | T / G | Im Menü: Musik wählen, Sprache wechseln |
+
+PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, Options macht Pause. Noch nicht mit echtem Gerät getestet.
 
 Eigene Musik: Dateien in einen Ordner `mp3` neben `Lawine.app` legen und im Menü mit T auswählen.

@@ -1,0 +1,23 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - name: Test
+        run: |
+          Lawine.app/Contents/MacOS/Lawine --grabtest
+          Lawine.app/Contents/MacOS/Lawine --solidtest
+      - run: ditto -c -k --keepParent Lawine.app Lawine.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Lawine.zip --title "LAWINE $GITHUB_REF_NAME" --notes "Unzip and open Lawine.app. Apple Silicon, macOS 13 or later. The app is not notarized: on first launch, allow it in System Settings > Privacy & Security (Open Anyway)."

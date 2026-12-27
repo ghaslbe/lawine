@@ -22,6 +22,15 @@ final class Figure {
     let o: Outfit
     private(set) var handPos = V3(), tailPos = V3()
     private var scarf: [V3] = [], scarfPrev: [V3] = []
+    private var gw = [Float](repeating: 0, count: 11)      // weiche Übergänge zwischen Griffen
+    /// Griffpunkt der vorderen/hinteren Hand am Board, Neigung (x: Nase hoch, z: Zehenkante hoch)
+    private static let holds: [(front: V3?, back: V3?, tx: Float, tz: Float)] = [
+        (nil, nil, 0, 0),
+        (nil, V3(0.15, 0.02, 0.05), 0.05, -0.15), (V3(-0.15, 0.02, -0.08), nil, 0.12, 0.30),
+        (V3(0.05, 0.08, -0.72), nil, 0.38, 0), (nil, V3(0.05, 0.08, 0.72), -0.38, 0),
+        (V3(0.15, 0.02, -0.06), nil, 0.20, -0.28), (nil, V3(-0.15, 0.02, 0.06), -0.22, 0.24),
+        (nil, V3(0.10, 0.08, -0.68), 0.46, -0.10), (V3(0.10, 0.08, 0.68), nil, -0.46, -0.10),
+        (V3(-0.15, 0.02, -0.10), V3(0.15, 0.02, 0.10), 0, 0), (V3(-0.07, 0.08, -0.73), V3(0.08, 0.08, -0.71), 0.58, 0)]
     private var crouch: Float = 0.3, lean: Float = 0
     init(_ o: Outfit) { self.o = o }
 
@@ -32,7 +41,9 @@ final class Figure {
     }
 
     func build(_ r: Rider, pos: V3, time: Float, dt: Float, detail: Float, into L: inout DrawList) {
-        let e = r.uberBlend, k = r.uber, gb = r.grabBlend * (1 - e), t = r.uberT
+        let e = r.uberBlend, k = r.uber, t = r.uberT
+        for i in 1...10 { gw[i] += ((r.mode == .air && r.uber == 0 && r.grab == i ? 1 : 0) - gw[i]) * damp(13, dt) }
+        let gsum = gw.reduce(0, +), gb = min(1, gsum) * (1 - e)
         var want: Float = 0.28 + 0.4 * r.tuck * (r.mode == .ground ? 1 : 0) + 0.6 * r.charge
         if r.mode == .air { want = 0.45 + 0.35 * gb + (abs(r.flipRate) > 1.5 ? 0.35 : 0) }
         if r.mode == .rail { want = 0.5 + 0.3 * r.charge }
@@ -46,12 +57,18 @@ final class Figure {
         func W(_ p: V3) -> V3 { root + r.q.act(roll.act(p)) }
         let rq = r.q * roll
         let c = crouch, bob = r.mode == .ground ? sin(time * 17) * 0.012 * smooth(8, 35, r.speed) : 0
-        let lift = 0.24 * gb
+        let lift = 0.32 * gb
 
         // Board (löst sich bei Über-Tricks)
         var bp = V3(0, 0.06 + lift, 0), bq = Quat(ix: 0, iy: 0, iz: 0, r: 1)
+        if gb > 0.01 {      // Board kippt je Griff, beim Halten immer stärker
+            var tx: Float = 0, tz: Float = 0
+            for i in 1...10 { let w = gw[i] * (0.55 + 0.45 * smooth(0.2, 1.0, r.grabTimes[i])); tx += Self.holds[i].tx * w; tz += Self.holds[i].tz * w }
+            bq = Quat(angle: tx * (1 - e), axis: V3(1, 0, 0)) * Quat(angle: tz * (1 - e), axis: V3(0, 0, 1))
+        }
+        let gq = bq
         if e > 0.01 {
-            var tp = V3(), tq = bq
+            var tp = V3(), tq = Quat(ix: 0, iy: 0, iz: 0, r: 1)
             switch k {
             case 1: tp = V3(0.05, 2.05, 0); tq = Quat(angle: t * 17, axis: UP)
             case 2: tp = V3(-0.45, 1.15, 0.1); tq = Quat(angle: 1.35, axis: V3(0, 0, 1))
@@ -78,17 +95,29 @@ final class Figure {
         // Körper
         let hipY = 0.93 - 0.40 * c + bob + lift * 0.4
         var hip = V3(-0.10 * c - 0.02, hipY, 0.02), chest = hip + V3(0.08 + 0.30 * c, 0.47 - 0.13 * c, -0.06)
-        var foot = [V3(0.02, 0.13 + lift, -0.27), V3(0.02, 0.13 + lift, 0.27)]
+        let fb = V3(0, 0.06 + lift, 0); var foot = [fb + gq.act(V3(0.02, 0.07, -0.27)), fb + gq.act(V3(0.02, 0.07, 0.27))]
         let sway = r.steerS * 0.2
         var hand = [chest + V3(0.28, -0.12 + sway, -0.52), chest + V3(0.02, -0.02 - sway, 0.60)]
         if r.mode == .air { hand[0] += V3(0, 0.16, 0); hand[1] += V3(-0.1, 0.26, 0) }
         if r.mode == .rail { hand[0] += V3(-0.1, 0.22, -0.08); hand[1] += V3(0, 0.22, 0.08) }
         if r.mode == .crash { let a = r.crashT * 11; hand[0] += V3(0, sin(a) * 0.4, 0); hand[1] += V3(0, cos(a) * 0.4, 0) }
-        if gb > 0.01 && r.grab > 0 {
-            let (i, p): (Int, V3) = [(1, V3(0.15, 0.02, 0.05)), (0, V3(-0.15, 0.02, -0.08)), (0, V3(0.05, 0.06, -0.66)), (1, V3(0.05, 0.06, 0.66))][r.grab - 1]
-            hand[i] = simd_mix(hand[i], B(p), V3(repeating: gb))
-            hand[1 - i] = simd_mix(hand[1 - i], chest + V3(-0.25, 0.48, i == 1 ? -0.42 : 0.42), V3(repeating: gb))
-            chest += ((r.grab == 3 ? V3(0.04, -0.05, -0.12) : r.grab == 4 ? V3(0.04, -0.05, 0.12) : V3(0.06, -0.09, 0)) * gb)
+        if gb > 0.01 {
+            var acc = [V3(), V3()], grip: [Float] = [0, 0]
+            for i in 1...10 where gw[i] > 0.001 {
+                for (h, p) in [Self.holds[i].front, Self.holds[i].back].enumerated() {
+                    if p != nil { grip[h] += gw[i] }
+                    acc[h] += (p.map(B) ?? chest + V3(-0.25, 0.48, h == 0 ? -0.42 : 0.42)) * gw[i]
+                }
+            }
+            let goal = acc.map { $0 / gsum }, torso = simd_length(chest - hip)
+            // Oberkörper folgt der greifenden Hand, damit der Arm nicht länger wird
+            for _ in 0..<4 { for h in 0..<2 where grip[h] > 0.01 {
+                let sh = chest + V3(0, 0.055, h == 0 ? -0.165 : 0.165), v = goal[h] - sh, over = max(0, simd_length(v) - 0.55)
+                let mv = safeNorm(v, -UP) * over * gb * min(1, grip[h])
+                chest = hip + safeNorm(chest + mv - hip, UP) * torso
+                hip += mv * 0.35; chest += mv * 0.35
+            } }
+            for h in 0..<2 { hand[h] = simd_mix(hand[h], goal[h], V3(repeating: gb)) }
         }
         if e > 0.01 {
             var h2 = hip, c2 = chest, f2 = foot, a2 = hand
@@ -112,7 +141,7 @@ final class Figure {
         F.ball(&L.fig, hip + V3(0.015, -0.015, 0), V3(0.135, 0.135, 0.172), id, .plain, o.pants)
         for (i, s) in [Float(-1), 1].enumerated() {
             let hp = hip + V3(0.03, -0.02, s * 0.086)
-            let ankle = foot[i] + V3(-0.02, 0.10, 0), knee = ik(hp, ankle, 0.43, 0.42, V3(1, 0.1, s * 0.45))
+            let ankle = foot[i] + gq.act(V3(-0.02, 0.10, 0)), knee = ik(hp, ankle, 0.43, 0.42, V3(1, 0.1, s * 0.45))
             let cuff = ankle + safeNorm(ankle - knee, -UP) * 0.03
             F.limb(&L.fig, hp, knee, cuff, hint: V3(0, 0, s), rings: 30, segs: 18, .pants, o.pants, o.accent, ao: { 0.62 + 0.38 * smooth(0, 0.35, $0) }) { t, a in
                 var r = table([(0, 0.122), (0.25, 0.121), (0.5, 0.100), (0.72, 0.100), (0.93, 0.112), (1, 0.104)], t)
@@ -121,7 +150,7 @@ final class Figure {
                 return V2(r, r * 1.06)
             }
             // Boot: Schaft, Fuß, Sohle, Schnürung
-            let f = foot[i], turn = Quat(angle: (1 - uberFeet) * s * 0.16, axis: UP)
+            let f = foot[i], turn = gq * Quat(angle: (1 - uberFeet) * s * 0.16, axis: UP)
             func J(_ p: V3) -> V3 { f + turn.act(p) }
             F.limb(&L.fig, J(V3(-0.035, -0.03, 0)), J(V3(-0.03, 0.05, 0)), ankle + (knee - ankle) * 0.16, hint: V3(1, 0, 0), rings: 9, segs: 14, .plastic, black, grey) { t, _ in V2(0.074 - 0.006 * t, 0.062) }
             F.block(&L.fig, J(V3(0.035, -0.026, 0)), V3(0.135, 0.042, 0.056), turn, .plastic, black)
@@ -184,7 +213,7 @@ final class Figure {
             if detail > 0.45 {
                 // Hand: Stulpe, Handfläche, vier Finger, Daumen
                 let gc = i == 0 ? black : black, side = safeNorm(simd_cross(fd, V3(0.2, 1, 0)), V3(1, 0, 0)), pn = simd_cross(side, fd)
-                let gripping = gb > 0.5 || (uberFeet > 0.5 && (k == 1 || i == 1)); let curl: Float = gripping ? 1.25 : 0.32
+                let gripping = (gb > 0.5 && (1...10).contains { gw[$0] > 0.4 && (i == 0 ? Self.holds[$0].front : Self.holds[$0].back) != nil }) || (uberFeet > 0.5 && (k == 1 || i == 1)); let curl: Float = gripping ? 1.25 : 0.32
                 F.tube(m: &L.fig, { hand[i] + fd * (-0.075 + 0.075 * $0) }, hint: side, rings: 4, segs: 12, .plastic, o.accent * 0.7, gc) { t, _ in V2(0.057 - 0.012 * t, 0.050 - 0.014 * t) }
                 let pq = Quat(simd_float3x3(columns: (side, pn, simd_cross(side, pn))))
                 F.block(&L.fig, hand[i] + fd * 0.025, V3(0.046, 0.024, 0.048), pq, .plain, gc)

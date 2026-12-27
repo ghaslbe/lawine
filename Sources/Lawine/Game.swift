@@ -28,6 +28,7 @@ final class Game {
     var cam = Camera()
     private var camDir = V3(0, 0, -1), camPos = V3(), shake: Float = 0, camInit = false, fov: Float = 1.05
     private var acc: Float = 0
+    var padConnected = false
     var popup = "", popupPts = 0, popupT: Float = 9, banner = "", bannerT: Float = 9
     var phaseT: Float = 0, placeT: Float = 9, moodT: Float = 0, letterT: Float = 9
     private var lastPhase = Phase.title, lastPlace = 4

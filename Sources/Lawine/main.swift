@@ -73,6 +73,44 @@ if args.contains("--selftest") {
     print("Gegner:", g.rivals.map { "d=\(Int($0.d)) Stürze=\($0.crashes)" })
     exit(g.phase == .finished ? 0 : 1)
 }
+// Griffe: Tastenzuordnung, Controller-Belegung und Punkte
+if args.contains("--grabtest") {
+    var bad = 0
+    func check(_ ok: Bool, _ s: String) { print(ok ? "ok    " : "FEHLER", s); if !ok { bad += 1 } }
+    check(Set((1...10).map { grabFor(grabKeys[$0]) }).count == 10 && grabFor(0) == 0, "zehn Griffe, jeder mit eigener Tastenkombination")
+    check((1..<16).allSatisfy { grabFor($0) > 0 }, "jede Tastenmenge ergibt einen Griff")
+    for g in 1...10 {
+        let m = grabKeys[g]; var c = Controls()
+        padButtons(&c, jump: false, square: false, l1: m & 2 != 0, r1: m & 1 != 0, l2: m & 4 != 0, r2: m & 8 != 0)
+        let ks = zip(["J/R1", "K/L1", "L/L2", "I/R2"], 0..<4).filter { m & (1 << $0.1) != 0 }.map { $0.0 }.joined(separator: " + ")
+        check(c.grab == g && !c.uber, "\(ks) = \(grabNames[g]), Grundwert \(grabBase[g])")
+    }
+    var u = Controls(); padButtons(&u, jump: true, square: true, l1: true, r1: false, l2: false, r2: false)
+    check(u.uber && u.boost && u.jump, "Quadrat + L1 = Über-Trick")
+    let r = Rider(course: Course(0)); r.grabTimes[1] = 1; let one = r.grabPoints; r.grabTimes[5] = 1; let two = r.grabPoints; r.grabSeen = [1, 5]; let old = r.grabPoints
+    check(one == 250 + 500 + 400, "ein neuer Griff, 1 s: \(one)"); check(two == (1150 + 1400) * 3 / 2, "zwei Griffe in einem Sprung: \(two)"); check(old < two, "wiederholt: \(old)")
+    r.grabTimes[2] = 0.1; check(r.grabPoints == old, "zu kurz gehalten zählt nicht")
+    GCController.startWirelessControllerDiscovery {}; RunLoop.main.run(until: Date() + 1.5)
+    print("Controller verbunden:", GCController.controllers().map { ($0.vendorName ?? "?") + " / " + $0.productCategory })
+    exit(bad == 0 ? 0 : 1)
+}
+// Bild jedes Griffs: --grabsheet ordner
+if let dir = arg("--grabsheet") {
+    let g = Game(track: 0), R = try Renderer(world: g.world); g.autoplay = true
+    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: 800, height: 800, mipmapped: false); d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
+    let t = R.dev.makeTexture(descriptor: d)!
+    for n in 1...10 {
+        Autopilot.force = n; g.start(); var f = Frame(), k = 0
+        repeat { g.update(1 / 60); f = g.frame(1 / 60); k += 1 } while g.player.grabTimes[n] < 0.9 && k < 3000
+        let r = g.player, h = yawOf(r.q.act(V3(0, 0, -1)))
+        for (j, a) in [Float(1.1), 4.6].enumerated() {
+            f.cam = Camera(eye: r.pos + yawDir(h + a) * 2.9 + UP * 1.1, target: r.pos + UP * 0.8, up: UP, fov: 0.75); f.focus = r.pos; f.blur = 0
+            R.draw(f, to: t, wait: true); savePNG(t, String(format: "%@/g%02d_%d.png", dir, n, j))
+        }
+        print(grabNames[n], "gehalten:", r.grabTimes[n])
+    }
+    usleep(100_000); exit(0)
+}
 // Bilder: --shots ordner --at 5,12,30 --track 0-3 --mood 0-3 [--title | --demo]
 if let dir = arg("--shots") {
     let dir_ = dir
@@ -101,12 +139,21 @@ if let dir = arg("--shots") {
     usleep(100_000); exit(0)
 }
 
+/// Controller wie bei SSX: Schultertasten greifen, Kreuz springt, Quadrat boostet. R2 boostet am Boden ebenfalls.
+func padButtons(_ c: inout Controls, jump: Bool, square: Bool, l1: Bool, r1: Bool, l2: Bool, r2: Bool) {
+    if jump { c.jump = true }
+    if square || r2 { c.boost = true }
+    let g = grabFor((r1 ? 1 : 0) | (l1 ? 2 : 0) | (l2 ? 4 : 0) | (r2 ? 8 : 0))
+    if g > 0 { c.grab = g; if square { c.uber = true } }
+}
+
 final class GameView: MTKView, MTKViewDelegate {
     let game = Game()
     var renderer: Renderer!, audio: Audio!
     let hud = HUD()
     var keys = Set<UInt16>(), shift = false, last = CACurrentMediaTime(), frames = 0
     var padPrev: (a: Bool, m: Bool, l: Bool, r: Bool, u: Bool, d: Bool) = (false, false, false, false, false, false)
+    var padY = false
     var fpsT = CACurrentMediaTime(), fpsN = 0, cpuMS = 0.0
 
     func setup() throws {
@@ -152,16 +199,16 @@ final class GameView: MTKView, MTKViewDelegate {
         var c = Controls()
         c.steer = (k(124, 2) ? 1 : 0) - (k(123, 0) ? 1 : 0); c.pitch = (k(126, 13) ? 1 : 0) - (k(125, 1) ? 1 : 0)
         c.jump = k(49); c.boost = shift
-        c.grab = k(38) ? 1 : k(40) ? 2 : k(37) ? 3 : k(34) ? 4 : 0
+        c.grab = grabFor((k(38) ? 1 : 0) | (k(40) ? 2 : 0) | (k(37) ? 4 : 0) | (k(34) ? 8 : 0))
         c.uber = shift && c.grab > 0
-        if let p = GCController.current?.extendedGamepad {
+        let padNow = (GCController.current ?? GCController.controllers().first)?.extendedGamepad
+        game.padConnected = padNow != nil
+        if let p = padNow {
             let x = p.leftThumbstick.xAxis.value + p.dpad.xAxis.value, y = p.leftThumbstick.yAxis.value + p.dpad.yAxis.value
             if abs(x) > 0.15 { c.steer = clamp(x, -1, 1) }
             if abs(y) > 0.35 { c.pitch = clamp(y, -1, 1) }
-            if p.buttonA.isPressed { c.jump = true }
-            if p.rightTrigger.value > 0.3 { c.boost = true }
-            let g = p.buttonX.isPressed ? 1 : p.buttonB.isPressed ? 2 : p.buttonY.isPressed ? 3 : p.leftShoulder.isPressed ? 4 : 0
-            if g > 0 { c.grab = g; if p.rightTrigger.value > 0.3 { c.uber = true } }
+            padButtons(&c, jump: p.buttonA.isPressed, square: p.buttonX.isPressed, l1: p.leftShoulder.isPressed, r1: p.rightShoulder.isPressed, l2: p.leftTrigger.value > 0.3, r2: p.rightTrigger.value > 0.3)
+            if p.buttonY.isPressed && !padY && game.phase == .race { game.respawn() }; padY = p.buttonY.isPressed
             if p.allButtons.contains(where: { $0.isPressed }) || abs(p.leftThumbstick.xAxis.value) > 0.4 || abs(p.leftThumbstick.yAxis.value) > 0.4 {
                 if game.wake() { padPrev = (true, true, true, true, true, true); return Controls() }
             }
@@ -229,6 +276,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for i in 0..<6 { key(0.5 + Double(i) * 0.4, 17, true); key(0.55 + Double(i) * 0.4, 17, false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + Double(i) * 0.4) { [self] in print("  T:", view.audio.status) } }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { UserDefaults.standard.set(old, forKey: "musik"); exit(0) }; return
+        }
+        if args.contains("--griptest") {      // im Sprung J, dann J+I, dann K+L
+            key(0.3, 36, true); key(0.4, 36, false); key(6.0, 49, true); key(6.7, 49, false)
+            key(6.9, 38, true); key(7.25, 34, true); key(7.6, 38, false); key(7.62, 34, false); key(7.65, 40, true); key(7.67, 37, true); key(8.0, 40, false); key(8.0, 37, false)
+            for (t, n) in [(7.2, "J"), (7.55, "J+I"), (7.95, "K+L"), (8.7, "losgelassen")] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { [self] in let r = view.game.player; print("  \(n):", grabNames[r.grab].isEmpty ? "-" : grabNames[r.grab], "\(r.mode)", "Punkte", r.airPoints) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { exit(0) }; return
         }
         if args.contains("--langtest") {      // G schaltet um und wieder zurück, gespeicherte Wahl bleibt erhalten
             let old = UserDefaults.standard.string(forKey: "sprache")

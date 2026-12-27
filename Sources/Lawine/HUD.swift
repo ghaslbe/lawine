@@ -104,7 +104,7 @@ final class HUD {
         let x = W - 470, y: CGFloat = 40
         cap("↑", x + 44, y + 44, 40, c.pitch > 0.3); cap("←", x, y, 40, c.steer < -0.35); cap("↓", x + 44, y, 40, c.pitch < -0.3); cap("→", x + 88, y, 40, c.steer > 0.35)
         cap(tr("LEERTASTE", "SPACE"), x - 150, y, 136, c.jump); cap("SHIFT", x - 150, y + 44, 80, c.boost || c.uber)
-        for (i, k) in ["J", "K", "L", "I"].enumerated() { cap(k, x - 334 + CGFloat(i) * 44, y, 40, r.mode == .air && c.grab == i + 1) }
+        for (i, k) in ["J", "K", "L", "I"].enumerated() { cap(k, x - 334 + CGFloat(i) * 44, y, 40, r.mode == .air && grabKeys[c.grab] & (1 << i) != 0) }
     }
 
     private func paint(_ g: Game) {
@@ -148,8 +148,12 @@ final class HUD {
         let nm = g.musicName.count > 30 ? g.musicName.prefix(29) + "…" : Substring(g.musicName)
         letters(String(nm), 188, y - 81, 24, t: min(t - 1.4, g.musicT), step: 0.012); text(tr("T: wechseln", "T: change"), 206 + size(String(nm), 24), y - 77, 17, cyan, italic: false, alpha: a)
         text(tr("ENTER – STARTEN", "ENTER – START"), 90, y - 130, 34, orange, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
-        let k = [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
-                 ("Shift", tr("Boost   ·   J K L I: Grabs   ·   Shift + Grab: Über-Trick bei voller Leiste", "Boost   ·   J K L I: grabs   ·   Shift + grab: uber trick when the bar is full")), ("R P M N G", tr("Zurücksetzen, Pause, Musik an/aus, nächstes Lied, Sprache: English", "Reset, pause, music on/off, next song, language: Deutsch"))]
+        let pad = [("Stick", tr("Lenken, Hocke, Bremsen; in der Luft Spins und Flips. Kreuz: Sprung", "Steer, tuck, brake; spins and flips in the air. Cross: jump")),
+                   ("L1 R1 L2 R2", tr("     Grabs, je zwei zusammen: weitere Griffe", "     Grabs, two together: more grabs")),
+                   (tr("Quadrat", "Square"), tr("Boost   ·   mit Grab: Über-Trick bei voller Leiste", "Boost   ·   with a grab: uber trick when the bar is full")),
+                   (tr("Dreieck", "Triangle"), tr("Zurück auf die Piste   ·   Options: Pause", "Back on track   ·   Options: pause"))]
+        let k = g.padConnected ? pad : [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
+                 ("Shift", tr("Boost   ·   J K L I: Grabs, je zwei zusammen: weitere Griffe   ·   Shift + Grab: Über-Trick", "Boost   ·   J K L I: grabs, two together: more grabs   ·   Shift + grab: uber trick")), ("R P M N G", tr("Zurücksetzen, Pause, Musik an/aus, nächstes Lied, Sprache: English", "Reset, pause, music on/off, next song, language: Deutsch"))]
         for (i, r) in k.enumerated() {
             let yy = 118 - CGFloat(i) * 28, u = out((t - 1.8 - Float(i) * 0.06) / 0.3), dx = -(1 - u) * 60
             text(r.0, 90 + dx, yy, 17, cyan, italic: false, alpha: u); text(r.1, 205 + dx, yy, 17, italic: false, alpha: u)
@@ -230,6 +234,11 @@ final class HUD {
             text(fmtNum(n), W / 2, 742, 54, hot, align: 0.5)
             for i in 0..<stars { text("★", W / 2 + (CGFloat(i) - CGFloat(stars - 1) / 2) * 46, 706, 34, hot, align: 0.5, italic: false) }
             if r.style > 60 { text(tr("SPÄTE DREHUNG", "LATE SPIN") + "  +\(Int(r.style) / 10 * 10)", W / 2, 672, 25, green, align: 0.5) }
+            if r.grab > 0 && r.uber == 0 && r.grabTimes[r.grab] > 0.25 {
+                let n = r.heldGrabs.count, new = !r.grabSeen.contains(r.grab)
+                text(grabNames[r.grab].uppercased() + (n > 1 ? "   \(n) " + tr("GRIFFE", "GRABS") + " ×" + dec(Float(n + 1) / 2) : ""), W / 2, 638, 28, cyan, align: 0.5)
+                if new { text(tr("NEUER GRIFF", "NEW GRAB") + "  +\(Rider.newGrab)", W / 2, 610, 20, orange, align: 0.5) }
+            }
         }
     }
     private func results(_ g: Game) {
