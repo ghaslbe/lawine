@@ -62,9 +62,9 @@ struct Track {
               shortcuts: [], drops: [1500], gap: 115...165, big: 0.3, rails: 0.35, forest: 0.7, paint: 0, theme: .blossom, rivers: [River(d: 2480, side: 1)], open: 0.7, hairpins: 0.45, song: "musik10"),
         Track(de: ("Zuckerberg", "Wackelpudding, Zuckerstangen, Schokofluss"), en: ("Sugar Mountain", "Bouncy jelly, candy canes, a chocolate river"), level: 2, mood: 11, seed: 190, length: 3500, slope: 0.29, wave: 0.05, ampA: 32, lenA: 210, ampB: 12, lenB: 90, halfWidth: 19,
               shortcuts: [], drops: [900], gap: 110...150, big: 0.3, rails: 0.7, forest: 0.7, paint: 0.8, theme: .candy, rivers: [River(d: 1650, side: -1)], open: 0.65, hairpins: 0.45, song: "musik11"),
-        Track(de: ("Riesenwald", "Halfpipe an Halfpipe, Schneebuckel, Stämme zum Sliden"), en: ("Giant Grove", "Pipe after pipe, snow lips, logs to slide"), level: 2, mood: 12, seed: 211, length: 4300, slope: 0.31, wave: 0.05, ampA: 46, lenA: 105, ampB: 13, lenB: 54, halfWidth: 20,
-              shortcuts: [], drops: [2360], gap: 84...118, rails: 0.3, forest: 0.45, paint: 1, theme: .flow, caveN: 0, open: 0.45, hairpins: 0.3, gapT: 130...230,
-              twins: [Span(a: 420, b: 640), Span(a: 1780, b: 2020), Span(a: 3080, b: 3310)], canyons: [Span(a: 1180, b: 1310), Span(a: 2640, b: 2780)]),
+        Track(de: ("Riesenwald", "Weiter Berg: S-Kurven, breite Hügel, Stämme zum Sliden"), en: ("Giant Grove", "Wide open mountain: S-bends, broad hills, logs to slide"), level: 2, mood: 12, seed: 211, length: 4300, slope: 0.31, wave: 0.05, ampA: 66, lenA: 58, ampB: 5, lenB: 97, halfWidth: 36,
+              shortcuts: [], drops: [2360], gap: 84...118, rails: 0.3, forest: 0.45, paint: 1, theme: .flow, caveN: 0, open: 0.6, hairpins: 0.3, gapT: 230...380,
+              twins: [Span(a: 1780, b: 2000)], canyons: [Span(a: 2700, b: 2800)]),
     ]
 }
 
@@ -78,7 +78,7 @@ final class Course {
     private var baseY: [Float] = []
     private var baseS: [Float] = []
     private(set) var kickers: [Kicker] = []
-    private(set) var flowWalls: [V3] = [V3(), V3()], moundBins: [[Int]] = []
+    private(set) var flowWalls: [V3] = [V3(), V3()], hills: [Hill] = [], hillBins: [[Int]] = [], moundBins: [[Int]] = []
     private(set) var rails: [Rail] = []
     private(set) var trees: [Tree] = []
     private(set) var ice: [Ice] = []
@@ -104,8 +104,9 @@ final class Course {
             baseY.append(y); baseS.append(-s)
             y -= 0.5 * (s + slope(Float(i + 1)))
         }
-        layout(); if flow { flowWalls = flowTable() }; buildFeatures(); placeCaves(); morePipes(); placeToys()
+        layout(); if flow { shapeHills() }; buildFeatures(); placeCaves(); morePipes(); placeToys()
         placeIce(); placeLava(); placeSites(); placeRocks(); plantTrees(); placeWalls()
+        if flow { rails = rails.filter { Rider.reaches($0, self) } }
     }
 
     /// Verteilt 90°- und 180°-Kurven auf alle freien Abschnitte; kein Streckenteil darf einem anderen zu nahe kommen
@@ -182,7 +183,7 @@ final class Course {
     }
     func halfW(_ d: Float) -> Float {
         let w = track.halfWidth + 3 * sin(d / 90) + 14 * smooth(length - 30, length + 80, d)
-        if flow { return w + 11 * twin(d) - 5 * canyon(d) }
+        if flow { return w - 16 * canyon(d) }
         guard let e = ess(d) else { return w }
         let k = e.amp * window(e, d) * 2 * .pi / e.period * cos(2 * .pi * (d - e.a) / e.period)
         return w * sqrt(1 + k * k)      // schräg zur Falllinie: quer gemessen breiter
@@ -220,7 +221,7 @@ final class Course {
         var d: Float = 130, side: Float = 1, lastStraight: Float = 0
         while d < length - 110 {
             let s = fenceSide(d + 9), sharp = abs(path.kappa(d + 9)) > 0.009
-            if s == 0 && d - lastStraight < 85 { d += 6; continue }
+            if s == 0 && (flow || d - lastStraight < 85) { d += 6; continue }
             let e = s == 0 ? side : s, len: Float = s == 0 ? (flow ? 24 : 15) : (flow ? 39 : 21)
             if addWall(d, len, e, sharp ? 1 : 0) { d += len + (sharp ? 15 : 21); lastStraight = d; side = -e } else { d += 5 }
         }
@@ -358,6 +359,10 @@ final class Course {
         }
     }
 
+    private func shapeHills() {
+        flowWalls = flowTable(); hills = flowHills(); hillBins = [[Int]](repeating: [], count: Int(maxD) / 16 + 6)
+        for (i, q) in hills.enumerated() { for b in Int(max(q.d - q.r, 0) / 16)...Int((q.d + q.r) / 16) where b < hillBins.count { hillBins[b].append(i) } }
+    }
     private func buildFeatures() {
         func r(_ a: Float, _ b: Float, _ u: Float, _ alt: Bool = false, _ high: Float = 1.0) { addRail(a, b, u, alt, high) }
         func k(_ d: Float, _ u: Float, _ w: Float, _ l: Float, _ h: Float, _ alt: Bool = false) {

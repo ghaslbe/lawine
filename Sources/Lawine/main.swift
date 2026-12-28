@@ -249,6 +249,10 @@ if args.contains("--grabtest") {
     }
     var u = Controls(); padButtons(&u, jump: true, square: true, l1: true, r1: false, l2: false, r2: false)
     check(u.uber && u.boost && u.jump, "Quadrat + L1 = Über-Trick")
+    for (name, kind, jump, boost, reset) in [("DualShock 4", Pad.Kind.standard, "a", "x", "y"), ("Switch Pro Controller", .nintendo, "b", "y", "x"), ("Nintendo Switch Joy-Con (L/R)", .nintendo, "b", "y", "x"), ("Nintendo Switch Joy-Con (L)", .single, "a", "b", "y"), ("Nintendo Switch Joy-Con (R)", .single, "a", "b", "y")] {
+        func press(_ k: String) -> Pad { var p = Pad(kind: Pad.kind(name)); p.face(a: k == "a", b: k == "b", x: k == "x", y: k == "y"); return p }
+        check(Pad.kind(name) == kind && press(jump).down && press(boost).left && press(reset).up, "\(name): unten springt, links boostet, oben setzt zurück")
+    }
     let r = Rider(course: Course(0)); r.grabTimes[1] = 1; let one = r.grabPoints; r.grabTimes[5] = 1; let two = r.grabPoints; r.grabSeen = [1, 5]; let old = r.grabPoints
     check(one == 250 + 500 + 400, "ein neuer Griff, 1 s: \(one)"); check(two == (1150 + 1400) * 3 / 2, "zwei Griffe in einem Sprung: \(two)"); check(old < two, "wiederholt: \(old)")
     r.grabTimes[2] = 0.1; check(r.grabPoints == old, "zu kurz gehalten zählt nicht")
@@ -401,20 +405,22 @@ final class GameView: MTKView, MTKViewDelegate {
         defer { game.lookBack = behind }
         c.grab = grabFor((k(38) ? 1 : 0) | (k(40) ? 2 : 0) | (k(37) ? 4 : 0) | (k(34) ? 8 : 0))
         c.uber = shift && c.grab > 0
-        let ctl = GCController.current ?? GCController.controllers().first, padNow = ctl?.extendedGamepad
+        let ctl = GCController.current ?? GCController.controllers().first, padNow = ctl.flatMap { Pad($0) }
         rumble.attach(ctl); rumble.update(game, now: CACurrentMediaTime())
-        game.padConnected = padNow != nil
+        game.pad = padNow?.kind
         if let p = padNow {
-            let x = p.leftThumbstick.xAxis.value + p.dpad.xAxis.value, y = p.leftThumbstick.yAxis.value + p.dpad.yAxis.value
+            let x = p.stick.x + p.cross.x, y = p.stick.y + p.cross.y
             if abs(x) > 0.15 { c.steer = clamp(x, -1, 1) }
             if abs(y) > 0.35 { c.pitch = clamp(y, -1, 1) }
-            padButtons(&c, jump: p.buttonA.isPressed, square: p.buttonX.isPressed, l1: p.leftShoulder.isPressed, r1: p.rightShoulder.isPressed, l2: p.leftTrigger.value > 0.3, r2: p.rightTrigger.value > 0.3)
-            if p.rightThumbstickButton?.isPressed == true || p.rightThumbstick.yAxis.value < -0.6 { behind = true }
-            if p.buttonY.isPressed && !padY && game.phase == .race { game.respawn() }; padY = p.buttonY.isPressed
-            if p.allButtons.contains(where: { $0.isPressed }) || abs(p.leftThumbstick.xAxis.value) > 0.4 || abs(p.leftThumbstick.yAxis.value) > 0.4 {
+            padButtons(&c, jump: p.down, square: p.left, l1: p.l1, r1: p.r1, l2: p.l2, r2: p.r2)
+            if p.back { behind = true }
+            if p.up && !padY && game.phase == .race { game.respawn() }; padY = p.up
+            if p.any || abs(p.stick.x) > 0.4 || abs(p.stick.y) > 0.4 {
                 if game.wake() { padPrev = (true, true, true, true, true, true); return Controls() }
             }
-            let now = (p.buttonA.isPressed, p.buttonMenu.isPressed, p.dpad.left.isPressed, p.dpad.right.isPressed, p.dpad.up.isPressed, p.dpad.down.isPressed)
+            // ein einzelner Joy-Con hat kein Steuerkreuz: dort wählt der Stick; bei Nintendo bestätigt auch A (rechts)
+            let v = p.kind == .single ? p.stick + p.cross : p.cross
+            let now = (p.down || p.kind != .standard && p.right, p.menu, v.x < -0.5, v.x > 0.5, v.y > 0.5, v.y < -0.5)
             if now.0 && !padPrev.a && (game.phase == .title || game.phase == .finished || game.phase == .paused) { game.confirm() }
             if now.1 && !padPrev.m { game.pause() }
             if now.2 && !padPrev.l { mood(-1) }; if now.3 && !padPrev.r { mood(1) }; if now.4 && !padPrev.u { game.select(-1) }; if now.5 && !padPrev.d { game.select(1) }

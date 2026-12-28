@@ -498,6 +498,16 @@ final class Rider {
     /// Aufs Rail kommt man nur gerade über den ansteigenden Anfang oder mit einem Sprung von oben.
     /// Wer es sonst berührt, stürzt.
     static let railRamp: Float = 8
+    /// Probefahrt: kommt man in jedem üblichen Tempo geradeaus auf die Stange?
+    static func reaches(_ r: Rail, _ c: Course) -> Bool {
+        let t = r.pts[1] - r.pts[0], h = atan2(t.x, -t.z), d = r.d0 - 3
+        return [Float(13), 20, 28].allSatisfy { v in
+            let p = Rider(course: c); p.place(d: d, speed: v); p.pos.x = r.pts[0].x - t.x; p.pos.y = c.ground(p.pos.x, d, c.terrain(p.pos.x, d)).h
+            p.prevPos = p.pos; p.heading = h; p.vel = yawDir(h) * v
+            for _ in 0..<240 { p.step(1 / 240, Controls()); if p.mode == .rail { return true }; if p.mode == .crash || p.d > r.d0 + railRamp + 2 { return false } }
+            return false
+        }
+    }
     private func tryRail() {
         guard railCooldown <= 0 else { return }
         for (i, r) in course.rails.enumerated() where d >= r.d0 && d < r.d1 {
@@ -515,7 +525,7 @@ final class Rider {
             if mode == .ground || ramp && vel.y < dir.y * speed + 3 && q.act(UP).y >= 0.25 && uber == 0 { on = on && ramp }
             else {
                 let own = hopped || airTime > 0.4      // über eine Bodenwelle gerollt ist kein Sprung aufs Rail
-                on = on && along > 0.7 && dy > (own ? -0.45 : -0.1) && abs(off) < (own ? 1.25 : 0.5) + r.r && vel.y < dir.y * speed + 3 && q.act(UP).y >= 0.25 && !(uber > 0 && uberT < 0.75) }
+                on = on && along > 0.7 && dy > (own ? -0.45 : course.flow ? 0 : -0.1) && abs(off) < (own ? 1.25 : 0.5) + r.r && vel.y < dir.y * speed + 3 && q.act(UP).y >= 0.25 && !(uber > 0 && uberT < 0.75) }
             if !on {
                 let hop = hopped && mode == .air && airTime < 0.35 && !(r.log && dy < -0.7)      // gerade abgesprungen: zählt als Sprung aufs Rail
                 if !hop && abs(off) < r.r + 0.32 && dy < (mode == .air ? (r.log ? 0.04 : -0.12) : 0.1) { hitRail(off, prevPos.x - p.x, dir, r.r); return }
@@ -697,7 +707,7 @@ struct Autopilot {
         case .ground:
             wasAir = false
             let look = d + 10 + r.speed * 0.55
-            let sway = lane + (r.course.flow ? max(0, r.course.halfW(look) - 7) * 0.5 * sin(look / 41 + lane) : 0)      // in den Rinnen von Wand zu Wand
+            let sway = lane + (r.course.flow ? 9 * sin(look / 63 + lane) : 0)      // in den Rinnen von Wand zu Wand
             var tx = r.course.center(look) + sway
             // im Doppel-S abwechselnd ausfahren und quer durchschneiden
             let useAlt = r.course.ess(look).map { e in self.useAlt && Int((look - e.a) / (e.period / 2)) % 2 == 1 } ?? self.useAlt

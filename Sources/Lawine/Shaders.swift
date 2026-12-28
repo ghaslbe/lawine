@@ -135,7 +135,7 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   n=normalize(n-float3(g.x,0,g.y)*(t>0?.16:.07)*mix(.25,1.0,near));
   float groom=smoothstep(-.8,-2.5,t)*(1-u.theme.y);
   if(u.theme.y>.5){ float q=vn(xz*.13), q1=vn((xz+float2(.4,0))*.13), q2=vn((xz+float2(0,.4))*.13); n=normalize(n-float3(q1-q,0,q2-q)*1.3*mix(.3,1.0,near)); }
-  if(u.theme.z>6.5) groom=smoothstep(8.0,4.0,t);
+  if(u.theme.z>6.5) groom=smoothstep(45.0,20.0,t);
   float ph=in.uv.x*24.0; float aa=1-smoothstep(.6,2.2,fwidth(ph));
   float patch=smoothstep(.38,.55,vn(xz*float2(.12,.03)));
   n=normalize(n+float3(cos(ph)*.17*groom*aa*patch,0,0));
@@ -147,7 +147,7 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   int TH=int(u.theme.z+.5); if(TH==6) rock=mix(float3(.17,.065,.03),float3(.36,.16,.075),fbm3(float2(xz.x+xz.y,in.w.y*2.5)*.5));
   alb=mix(alb,rock,rk); float melt=0;
   float pn=smoothstep(.25,.62,vn(float2(in.uv.x*1.1,in.w.z*.09))*.6+vn(float2(in.uv.x*5,in.w.z*.35))*.4); if(TH==5&&in.c.g>in.c.b*1.6&&in.c.g>in.c.r*1.6){ melt=smoothstep(.0,.16,in.c.g*1.12-vn(xz*.11)*.55-vn(xz*.5)*.3-vn(xz*2.6)*.14)*(1-rk); } else if(TH==7){                          // orange Balken vor der Kante, blaue Schwünge in der Wand
-    float A=in.c.a, q=in.lava; float3 pc=in.c.rgb/max(A,.001); bool lip=pc.r>pc.b&&pc.g>.3; float br=vn(xz*1.3), fine=vn(float2(in.uv.x*(lip?.5:6),in.w.z*(lip?5.0:.35)));
+    float A=in.c.a, q=in.lava; float3 pc=in.c.rgb/max(A,.001); bool lip=pc.r>pc.b&&pc.g>.3; float br=vn(xz*1.3), fine=lip?vn(float2(in.uv.x*.5,q*5)):vn(float2(in.uv.x*6,(xz.x+xz.y)*.12));
     float f=lip?q/2.3:q*.62+.5*vn(xz*.05), on=lip?mix(.80,.30,saturate(q/17)):mix(.18,.80,saturate((q+9)/14)), w=fwidth(f)+.02, r=fract(f); float st=smoothstep(.0,w,r)*(1-smoothstep(on,on+w,r));
     alb=mix(alb,pc*mix(.8,1.12,a),st*smoothstep(.22,.55,A+(br-.5)*.4)*(.62+.38*smoothstep(.2,.5,fine))*.9*(1-rk));
   } else alb=mix(alb,in.c.rgb/max(in.c.a,.001)*mix(.8,1.15,a),saturate(in.c.a)*pn*.85*(1-rk));

@@ -8,6 +8,9 @@ struct Span {
     func window(_ d: Float, _ ramp: Float) -> Float { smooth(a, a + ramp, d) * (1 - smooth(b - ramp, b, d)) }
 }
 
+/// Runder Hügel im Hang
+struct Hill { var d: Float; var x: Float; var r: Float; var h: Float }
+
 extension Course {
     var flow: Bool { track.theme == .flow }
     func twin(_ d: Float) -> Float { track.twins.reduce(0) { max($0, $1.window(d, 45)) } }
@@ -15,19 +18,26 @@ extension Course {
     /// Start- und Zieldorf bleiben flach
     func alive(_ d: Float) -> Float { smooth(100, 190, d) * (1 - smooth(length - 150, length - 55, d)) }
 
-    /// Wandhöhe links/rechts und Querneigung je Meter
+    /// Wandhöhe links/rechts und Querneigung je Meter: hoch nur an der Außenseite der Kurven, sonst offener Hang
     func flowTable() -> [V3] {
         let seed = Float(track.seed) * 3.7
         return (0...Int(maxD) + 60).map { i in
-            let d = Float(i), k = (center(d + 14) + center(d - 14) - 2 * center(d)) / 196 + path.kappa(d), live = alive(d), can = canyon(d), tw = twin(d)
-            func wall(_ s: Float) -> Float {
-                let v = noise(d / 95 + s * 40 + seed, 5.5 + s), outside = smooth(0.0012, 0.0075, -k * s)
-                var h: Float = 2.6 + 8.4 * smooth(0.28, 0.72, v)
-                h = lerp(h, 13.5, outside * 0.85); h = lerp(h, 11, can); h = max(h, 7 * tw)
-                return h * live
-            }
-            return V3(wall(-1), wall(1), (noise(d / 62 + seed, 1.5) - 0.5) * 0.24 * live)
+            let d = Float(i), k = (center(d + 14) + center(d - 14) - 2 * center(d)) / 196 + path.kappa(d), live = alive(d), can = canyon(d)
+            func wall(_ s: Float) -> Float { lerp(10.5 * smooth(0.003, 0.0105, -k * s), 10, can) * live }
+            return V3(wall(-1), wall(1), (noise(d / 80 + seed, 1.5) - 0.5) * 0.14 * live)
         }
+    }
+    /// Breite, runde Hügel: auf der Innenseite jeder Kurve und locker am Hang verteilt
+    func flowHills() -> [Hill] {
+        var g = RNG(track.seed &* 5501 &+ 3), r: [Hill] = [], d: Float = 190
+        while d < length - 170 {
+            let k = center(d + 14) + center(d - 14) - 2 * center(d), rad = g.range(27, 40)
+            let inner: Float = abs(k) > 1.4 ? (k > 0 ? 1 : -1) : (g.next() < 0.5 ? -1 : 1), u = inner * (abs(k) > 1.4 ? g.range(30, 42) : g.range(34, 74))
+            if canyon(d) == 0 && !path.turning(d, 30, 10) && path.inside(center(d) + u, d, rad + 4) { r.append(Hill(d: d, x: center(d) + u, r: rad, h: rad * g.range(0.17, 0.25))) }
+            if g.next() < 0.7 { let e = d + g.range(10, 40), v = -inner * g.range(66, 100), q = g.range(26, 44); if path.inside(center(e) + v, e, q + 4) { r.append(Hill(d: e, x: center(e) + v, r: q, h: q * g.range(0.18, 0.28))) } }
+            d += g.range(48, 80)
+        }
+        return r
     }
     func flowMeadow(_ x: Float, _ d: Float, _ L: Float) -> Float {
         let c = center(d), u = x - c, side: Float = u > 0 ? 1 : -1, a = abs(u), w = halfW(d), t = a - w
@@ -35,20 +45,25 @@ extension Course {
         let H = side < 0 ? row.x : row.y, live = alive(d)
         var h = base(d) + (noise(x / 14, d / 14) - 0.5) * 0.3
         let kap = path.kappa(d)
-        if kap != 0 { h -= 0.19 * clamp(kap * 80, -1, 1) * clamp(u, -w - 7, w + 7) }
+        if kap != 0 { h -= 0.17 * clamp(kap * 80, -1, 1) * clamp(u, -w - 7, w + 7) }
         h += clamp(u, -w, w) * row.z
-        // Rinne: weicher Einlauf, steile Wand, runde Kante
-        let s = pow(clamp((a - w + 13) / 19, 0, 1), 1.25); h += H * s * s * (3 - 2 * s)
-        // Schneerücken zwischen zwei nebeneinanderliegenden Rinnen
-        let tw = twin(d); if tw > 0 { h += 6.5 * tw * (1 - smooth(0, 10, a)) }
+        // überhöhte Kurve: langer, weicher Anlauf bis zur runden Kante
+        let s = pow(clamp((a - w + 21) / 28, 0, 1), 1.25); h += H * s * s * (3 - 2 * s)
+        let tw = twin(d); if tw > 0 { h += 5.5 * tw * (1 - smooth(0, 20, a)) }      // flacher Rücken teilt den Hang
+        if t > -20 {
+            // weite Dünen, die schon auf der Piste beginnen; ohne Wand fällt der Berg frei ab
+            h += (noise(x / 72 + 9, d / 88) - 0.45) * 15 * smooth(-20, 40, t) * live
+            h -= 7 * smooth(-6, 70, t) * (1 - min(H / 8, 1)) * live
+        }
         if t > 0 {
-            h += 0.0045 * min(t, 40) * min(t, 40) - H * 0.3 * smooth(7, 22, t)
-            let dune: Float = (noise(x / 34 + 9, d / 46) - 0.35) * 16 + 3 * sin(d / 19 + side * 2 + t * 0.1)
-            h += dune * smooth(7, 32, t)
-            h += 28 * live * smooth(24, 60, t) * smooth(0.42, 0.75, noise(d / 85 + side * 9, 3.3))
+            h += 0.0045 * min(t, 40) * min(t, 40) * (1 - live) - H * 0.35 * smooth(8, 40, t)
             h -= smooth(88, 175, t) * 170
             if L < Path.far { let e = side * c + w; h = lerp(h, base(path.mid(d, side)), smooth(0, 1, (side * x - e) / max(L - e, 1)) * (1 - smooth(150, Path.far, L))) }
         }
+        let b = Int(max(d, 0) / 16)
+        if b < hillBins.count { for i in hillBins[b] {
+            let q = hills[i], m = ((x - q.x) * (x - q.x) + (d - q.d) * (d - q.d)) / (q.r * q.r); if m < 1 { h += q.h * (1 - m) * (1 - m) }
+        } }
         return h + mounds(x, d)
     }
     /// Schanzen als Schneebuckel: steigen sanft aus der Rinne und brechen hinter der Kante ab
@@ -69,12 +84,18 @@ extension Course {
         for p in track.drops { add(p + 8, 0, 14, 20, g.range(1.8, 2.4)) }
         while d < length - 200 {
             if path.turning(d, 48, 8) || track.drops.contains(where: { d > $0 - 60 && d < $0 + 105 }) { d += 8; continue }
+            // quer zur Falllinie oder auf einem Hügel springt es sich schlecht
+            if abs(heading(d)) > 0.42 { d += 6; continue }
             let w = halfW(d), x = g.next()
-            if twin(d) > 0.6 { add(d, -w * 0.52, 8, 20, g.range(2.9, 3.5)); add(d + 6, w * 0.52, 8, 20, g.range(2.9, 3.5)) }
-            else if n % 3 == 0 { add(d, 0, 11, 24, g.range(3.8, 4.6)) }
-            else if x < 0.45 { add(d, -w * 0.52, 7, 18, 3.1); add(d + 4, w * 0.52, 7, 18, 3.1) }
-            else if x < 0.75 { add(d, side * w * 0.5, 9, 21, 3.7); side = -side }
-            else { add(d, 0, 19, 17, 1.9); add(d + 42, 0, 19, 17, 2.1); d += 42 }
+            func spot(_ e: Float, _ u: Float, _ hw: Float, _ l: Float, _ h: Float) {
+                if hills.contains(where: { q in let y = center(e) + u - q.x, z = e - q.d; return y * y + z * z < q.r * q.r * 0.55 }) { return }
+                add(e, u, hw, l, h)
+            }
+            if twin(d) > 0.6 { spot(d, -w * 0.55, 10, 22, 3.2); spot(d + 6, w * 0.55, 10, 22, 3.2) }
+            else if n % 3 == 0 { spot(d, 0, 14, 26, g.range(3.3, 3.9)); if x < 0.5 { spot(d + 16, side * w * 0.68, 8, 19, 3) } }
+            else if x < 0.45 { spot(d, -w * 0.5, 10, 20, 3.2); spot(d + 12, w * 0.45, 11, 22, 3.6) }
+            else if x < 0.8 { spot(d, side * w * 0.35, 12, 23, 3.9); spot(d + 22, -side * w * 0.6, 8, 18, 2.9); side = -side }
+            else { spot(d, 0, 30, 20, 2.0); spot(d + 44, 0, 30, 20, 2.2); d += 44 }
             n += 1; d += g.range(track.gap.lowerBound, track.gap.upperBound)
         }
         add(length - 130, 0, 12, 24, 4.8)
@@ -85,7 +106,7 @@ extension Course {
         var g = RNG(track.seed &* 1327 &+ 9), out: [Rail] = [], d: Float = 170, side: Float = 1, n = 0
         while d < length - 170 {
             let l = (g.range(27, 45) / 3).rounded() * 3, b = d + l, w = halfW(d), rad = g.range(0.42, 0.62)
-            let u0 = side * w * g.range(0.12, 0.5), x0 = center(d) + u0, x1 = center(b) + clamp(u0 + g.range(-3.5, 3.5), -w * 0.85, w * 0.85)
+            let u0 = side * w * g.range(0.08, 0.62), x0 = center(d) + u0, x1 = center(b) + u0 + g.range(-3.5, 3.5)
             let lift = n % 3 == 0 ? g.range(3, 4.6) : g.range(0.8, 1.8), y0 = terrain(x0, d) + 0.4; var y1 = terrain(x1, b) + lift, ok = !path.turning(d, 10, 10) && !path.turning(b, 10, 10)
             // Anfang nur dort, wo man geradeaus drauffahren kann: kein Buckel, keine steile Wand
             if abs(terrain(x0 + 1.5, d) - terrain(x0 - 1.5, d)) > 1 || terrain(x0, d - 4) + terrain(x0, d + 6) * 0.67 - terrain(x0, d) * 1.67 < -0.25 { ok = false }
@@ -110,10 +131,10 @@ extension Course {
             let s = k.d - d, hw = k.halfW * 0.8 * max(0, 1 - s / 18) + 0.4, a = 1 - smooth(hw - 1.2, hw + 1.2, abs(x - kickerX(k, d)))
             if a > 0 || abs(x - kickerX(k, d)) < k.halfW { return (V4(V3(1, 0.36, 0.02) * a, a), s) }
         }
-        let t = offTrack(x, d); guard t > -11, t < 8 else { return (V4(), t) }
+        let t = offTrack(x, d); guard t > -20, t < 8 else { return (V4(), t) }
         let side: Float = x > center(d) ? 1 : -1
         for r in rails where r.wall && d > r.d0 - 14 && d < r.d1 + 14 && (r.pts[0].x > center(r.d0)) == (side > 0) {
-            let a = smooth(-10, -5, t) * (1 - smooth(4.6, 6.2, t)) * smooth(r.d0 - 14, r.d0 + 4, d) * (1 - smooth(r.d1 - 4, r.d1 + 14, d))
+            let a = smooth(-18, -11, t) * (1 - smooth(4.6, 6.2, t)) * smooth(r.d0 - 14, r.d0 + 4, d) * (1 - smooth(r.d1 - 4, r.d1 + 14, d))
             let pink = r.bend > 0 ? smooth(r.d0, r.d1, d) * 0.8 : 0
             return (V4(simd_mix(V3(0.02, 0.36, 0.92), V3(0.95, 0.12, 0.42), V3(repeating: pink)) * a, a), t)
         }

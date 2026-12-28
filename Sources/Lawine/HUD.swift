@@ -171,11 +171,13 @@ final class HUD {
         let nm = g.musicName.count > 30 ? g.musicName.prefix(29) + "…" : Substring(g.musicName)
         letters(String(nm), 188, y - 81, 24, t: min(t - 1.4, g.musicT), step: 0.012); text(tr("T: wechseln", "T: change"), 206 + size(String(nm), 24), y - 77, 17, cyan, italic: false, alpha: a)
         text(tr("ENTER – STARTEN", "ENTER – START"), 90, y - 122, 34, orange, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
-        let pad = [("Stick", tr("Lenken, Hocke, Bremsen; in der Luft Spins und Flips. Kreuz: Sprung", "Steer, tuck, brake; spins and flips in the air. Cross: jump")),
-                   ("L1 R1 L2 R2", tr("     Grabs, je zwei zusammen: weitere Griffe", "     Grabs, two together: more grabs")),
-                   (tr("Quadrat", "Square"), tr("Boost   ·   mit Grab: Über-Trick bei voller Leiste", "Boost   ·   with a grab: uber trick when the bar is full")),
-                   (tr("Dreieck", "Triangle"), tr("Zurück auf die Piste   ·   Options: Pause", "Back on track   ·   Options: pause"))]
-        let k = g.padConnected ? pad : [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
+        let sw = g.pad == .nintendo, one = g.pad == .single
+        let kJump = sw ? "B" : one ? tr("Knopf unten", "Bottom button") : tr("Kreuz", "Cross"), kPause = sw || one ? "+ / −" : "Options"
+        let pad = [("Stick", tr("Lenken, Hocke, Bremsen; in der Luft Spins und Flips. \(kJump): Sprung", "Steer, tuck, brake; spins and flips in the air. \(kJump): jump")),
+                   (sw ? "L R ZL ZR" : one ? "SL SR" : "L1 R1 L2 R2", tr("     Grabs, je zwei zusammen: weitere Griffe", "     Grabs, two together: more grabs")),
+                   (sw ? "Y" : one ? tr("Links", "Left") : tr("Quadrat", "Square"), tr("Boost   ·   mit Grab: Über-Trick bei voller Leiste", "Boost   ·   with a grab: uber trick when the bar is full")),
+                   (sw ? "X" : one ? tr("Oben", "Top") : tr("Dreieck", "Triangle"), tr("Zurück auf die Piste   ·   \(kPause): Pause", "Back on track   ·   \(kPause): pause"))]
+        let k = g.pad != nil ? pad : [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
                  ("Shift", tr("Boost   ·   J K L I: Grabs, je zwei zusammen: weitere Griffe   ·   Shift + Grab: Über-Trick", "Boost   ·   J K L I: grabs, two together: more grabs   ·   Shift + grab: uber trick")), ("R P M N V G C", tr("      Zurücksetzen, Pause, Musik, nächstes Lied, Ansager an/aus, Sprache: English, Blick zurück", "      Reset, pause, music, next song, announcer on/off, language: Deutsch, look back"))]
         for (i, r) in k.enumerated() {
             let yy = 118 - CGFloat(i) * 28, u = out((t - 1.8 - Float(i) * 0.06) / 0.3), dx = -(1 - u) * 60

@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| ![Giant Grove](docs/giant-grove.jpg) | ![Banked walls in Giant Grove](docs/giant-grove-wall.jpg) |
+| ![Giant Grove](docs/giant-grove.jpg) | ![Sliding a log in Giant Grove](docs/giant-grove-wall.jpg) |
 | ![Boundless](docs/boundless.jpg) | ![Pine Rush](docs/pine-rush.jpg) |
 | ![Menu](docs/menu.jpg) | ![Fire Gorge](docs/fire-gorge.jpg) |
 | ![Neon Park](docs/neon-park.jpg) | ![Lava cave](docs/lava-cave.jpg) |
@@ -23,7 +23,7 @@
 ## Features
 
 - Fifteen tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
-- Giant Grove: a flowing landscape of banked snow pipes, some side by side, with lips shaped from snow, fallen logs to slide, huge trees and rock canyons
+- Giant Grove: a wide open mountain with sweeping S-bends, broad hills, banked curves, lips shaped from snow, fallen logs to slide and huge trees
 - Rails to ride onto or jump on; from the side they deflect you like a guardrail, or you crash if you hit them fast and square on
 - Animated arrow walls along the edge that show the way and can be slid; ride off the piste between them, all the way to the edge of the world, which steers you onward
 - Open slopes: leave the track before a hairpin and drop down to the part below
@@ -75,6 +75,8 @@ Holding a grab longer, a grab you have not used in this race, and several grabs 
 
 **Controller** (for example a PS4 controller, paired over Bluetooth in System Settings): left stick to steer, spin and flip, Cross to jump, L1 R1 L2 R2 for grabs (two together for more), Square to boost and, with a grab, uber tricks, Triangle to reset, right stick pressed or pulled down to look back, Options to pause. Tested with a DualShock 4.
 
+Nintendo Switch controllers (Pro Controller or a pair of Joy-Cons) use the same positions: B to jump, Y to boost, X to reset, L R ZL ZR for grabs, + to pause. A single Joy-Con held sideways works with its stick, the four buttons and SL SR. Not yet tested with a real Switch controller.
+
 **Your own music:** put audio files into a folder named `mp3` next to `Lawine.app` and pick them in the menu with T.
 
 ## Development
@@ -120,7 +122,7 @@ Fünfzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürz
 
 Auf Rails kommst du gerade über den Anfang oder mit einem Sprung; von der Seite lenken sie dich ab, schnell und quer dagegen stürzt du. Leuchtende Pfeilwände am Rand zeigen den Weg, und auch auf ihnen kannst du sliden. Dazwischen geht es neben die Piste, bis zum Rand der Welt, der dich wieder in Fahrtrichtung lenkt.
 
-Neu im „Riesenwald“: eine geschwungene Landschaft aus Halfpipes, teils zwei nebeneinander, mit Schanzen aus Schnee, Baumstämmen zum Sliden, Riesenbäumen und Felsschluchten.
+Neu im „Riesenwald“: ein weiter, offener Berg mit großen S-Kurven, breiten Hügeln, überhöhten Kurven, Schanzen aus Schnee, Baumstämmen zum Sliden und Riesenbäumen.
 
 Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 
@@ -138,5 +140,7 @@ Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder 
 | T / G | Im Menü: Musik wählen, Sprache wechseln |
 
 PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, rechter Stick gedrückt oder nach unten schaut zurück, Options macht Pause. Getestet mit einem DualShock 4.
+
+Switch-Controller (Pro Controller oder Joy-Con-Paar): B springt, Y boostet, X setzt zurück, L R ZL ZR greifen, + macht Pause. Ein einzelner Joy-Con quer gehalten geht mit Stick, den vier Knöpfen und SL SR. Noch nicht mit einem echten Switch-Controller getestet.
 
 Eigene Musik: Dateien in einen Ordner `mp3` neben `Lawine.app` legen und im Menü mit T auswählen.
