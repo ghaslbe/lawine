@@ -30,6 +30,10 @@ final class Rumble {
         case .sketchy: pulse(0.8, 0.5, 0.3)
         case .splash: pulse(0.9, 0.2, 0.4)
         case .shortcut: pulse(0.5, 0.5, 0.2)
+        case .slideStart: pulse(1, 0.2, 1.5)
+        case .buried: pulse(1, 0.3, 0.8)
+        case .boing: pulse(0.6, 0.2, 0.2)
+        case .thunder(let m): pulse(0.9 * smooth(220, 20, m), 0.4, 0.35)
         case .burn: pulse(0.9, 0.8, 0.35)
         case .crash: pulse(1, 0.4, 0.6)
         case .railOn: pulse(0.7, 1, 0.1)
@@ -44,6 +48,7 @@ final class Rumble {
         let r = g.player; var l: Float = 0, s: Float = 0.3
         if r.mode == .rail { l = 0.42; s = 1 }
         else if r.mode == .ground { l = max(r.boosting ? 0.24 : 0, r.ice * 0.16, abs(r.steerS) * smooth(12, 40, r.speed) * 0.14) }
+        if g.slide.on && !g.slide.over { let k = 0.75 * smooth(75, 5, g.slide.gap); if k > l { l = k; s = 0.1 } }
         if l > 0.04 { pulse(l, s, 0.13) }
         nextPulse = now + 0.1
     }

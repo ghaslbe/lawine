@@ -129,8 +129,10 @@ final class HUD {
         text(tr("Snowboarden. Nativ für den Mac.", "Snowboarding. Native on the Mac."), 90 - (1 - out((t - 0.85) / 0.35)) * 40, 620, 30, italic: false, alpha: out((t - 0.85) / 0.35))
         // Streckenwahl
         var y: CGFloat = 560; let row: CGFloat = 30
-        for (i, trk) in Track.all.enumerated() {
-            let sel = i == g.trackIndex, u = out((t - 1.0 - Float(i) * 0.08) / 0.3), grow = sel ? out(g.trackT / 0.22) : 0, h: CGFloat = sel ? row + 50 * grow : row, dx = -(1 - u) * 90 + 16 * grow
+        let shown = 8, first = max(0, min(g.trackIndex - 4, Track.all.count - shown))      // Liste rollt mit der Auswahl mit
+        if first > 0 { text("▲", 366, y + 3, 15, cyan, align: 0.5, italic: false) }
+        for (n, trk) in Track.all.enumerated().dropFirst(first).prefix(shown) {
+            let i = n, sel = i == g.trackIndex, u = out((t - 1.0 - Float(i - first) * 0.08) / 0.3), grow = sel ? out(g.trackT / 0.22) : 0, h: CGFloat = sel ? row + 50 * grow : row, dx = -(1 - u) * 90 + 16 * grow
             y -= h
             slab(84 + dx, y, 560, h - 6, (sel ? NSColor(srgbRed: 0.05, green: 0.16, blue: 0.27, alpha: 0.9) : panel).withAlphaComponent((sel ? 0.92 : 0.6) * u))
             if sel { slab(78 + dx, y, 7, h - 6, orange) }
@@ -141,6 +143,7 @@ final class HUD {
                 text(g.loading ? tr("Strecke wird gebaut …", "Building track …") : tr("Bestzeit  ", "Best time  ") + (g.best.map(fmtTime) ?? "–"), 110 + dx, y + 5, 18, cyan, italic: false, alpha: grow * u)
             }
         }
+        if first + shown < Track.all.count { text("▼  \(Track.all.count - first - shown)", 366, y - 19, 15, cyan, align: 0.5, italic: false) }
         let a = out((t - 1.4) / 0.3)
         text(tr("LICHT", "LIGHT"), 90, y - 42, 19, cyan, alpha: a); text("‹", 166 - CGFloat(sin(g.time * 5)) * 3, y - 47, 30, cyan, alpha: a)
         letters(g.mood.name.uppercased(), 188, y - 46, 28, t: min(t - 1.4, g.moodT)); text("›", 206 + size(g.mood.name.uppercased(), 28) + CGFloat(sin(g.time * 5)) * 3, y - 47, 30, cyan, alpha: a)
@@ -153,7 +156,7 @@ final class HUD {
                    (tr("Quadrat", "Square"), tr("Boost   ·   mit Grab: Über-Trick bei voller Leiste", "Boost   ·   with a grab: uber trick when the bar is full")),
                    (tr("Dreieck", "Triangle"), tr("Zurück auf die Piste   ·   Options: Pause", "Back on track   ·   Options: pause"))]
         let k = g.padConnected ? pad : [("↑ ↓  ← →", tr("Strecke und Licht wählen; auf der Piste lenken, Hocke, Bremsen, Spins, Flips", "Choose track and light; on the slope: steer, tuck, brake, spins, flips")), (tr("Leertaste", "Space"), tr("Halten und loslassen: Sprung. Dabei lenken: Drehung vorspannen", "Hold and release to jump. Steer while holding to pre-wind a spin")),
-                 ("Shift", tr("Boost   ·   J K L I: Grabs, je zwei zusammen: weitere Griffe   ·   Shift + Grab: Über-Trick", "Boost   ·   J K L I: grabs, two together: more grabs   ·   Shift + grab: uber trick")), ("R P M N V G", tr("   Zurücksetzen, Pause, Musik, nächstes Lied, Ansager an/aus, Sprache: English", "   Reset, pause, music, next song, announcer on/off, language: Deutsch"))]
+                 ("Shift", tr("Boost   ·   J K L I: Grabs, je zwei zusammen: weitere Griffe   ·   Shift + Grab: Über-Trick", "Boost   ·   J K L I: grabs, two together: more grabs   ·   Shift + grab: uber trick")), ("R P M N V G C", tr("      Zurücksetzen, Pause, Musik, nächstes Lied, Ansager an/aus, Sprache: English, Blick zurück", "      Reset, pause, music, next song, announcer on/off, language: Deutsch, look back"))]
         for (i, r) in k.enumerated() {
             let yy = 118 - CGFloat(i) * 28, u = out((t - 1.8 - Float(i) * 0.06) / 0.3), dx = -(1 - u) * 60
             text(r.0, 90 + dx, yy, 17, cyan, italic: false, alpha: u); text(r.1, 205 + dx, yy, 17, italic: false, alpha: u)
@@ -171,6 +174,13 @@ final class HUD {
         slab(30, 722, 250, 46, panel); text(tr("PUNKTE", "SCORE"), 46, 734, 17, cyan); text(fmtNum(Int(shownScore.rounded())), 278, 727, 30, align: 1)
         slab(W - 270, 812, 230, 58, panel); text(fmtTime(g.clock), W - 50, 818, 40, align: 1)
         // Fortschritt
+        if g.slide.on && !g.slide.over {      // Abstand zur Lawine
+            let k = CGFloat(clamp(g.slide.gap / 100, 0, 1)), hot = k < 0.3, x = W / 2 - 210, col = hot ? NSColor(srgbRed: 1, green: 0.16, blue: 0.1, alpha: 1) : cyan, pulse = hot ? CGFloat(0.65 + 0.35 * sin(g.time * 14)) : 1
+            slab(x, 786, 420, 34, panel); slab(x + 6, 791, max(8, 408 * (1 - k)), 24, col.withAlphaComponent(0.75 * pulse))
+            text(tr("LAWINE", "AVALANCHE"), x + 20, 792, 20); text("\(Int(max(g.slide.gap, 0))) m", x + 400, 792, 20, align: 1)
+        }
+        let gust = g.course.wind(g.course.time)
+        if abs(gust) > 2 { let n = 1 + Int(abs(gust) / 3.4), s = String(repeating: gust > 0 ? "▶" : "◀", count: n); text(gust > 0 ? tr("BÖE  ", "GUST  ") + s : s + tr("  BÖE", "  GUST"), W / 2, 792, 26, r.mode == .air ? orange : cyan, align: 0.5, alpha: CGFloat(0.7 + 0.3 * sin(g.time * 11))) }
         // Streckenkarte: Start unten, Fahrtrichtung nach oben, damit rechts auch rechts ist
         let pts = g.course.mapLine, xs = pts.map(\.x), ys = pts.map(\.y), x0 = xs.min()!, x1 = xs.max()!, z0 = ys.min()!, z1 = ys.max()!
         let boxW: CGFloat = 190, boxH: CGFloat = 330, k = min(boxW / CGFloat(max(x1 - x0, 1)), boxH / CGFloat(max(z1 - z0, 1))), mw = CGFloat(x1 - x0) * k

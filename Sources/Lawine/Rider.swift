@@ -10,7 +10,7 @@ struct Controls {
     var uber = false
 }
 enum Mode { case ground, air, rail, crash }
-enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect, burn, splash, shortcut }
+enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect, burn, splash, shortcut, slideStart, buried, escaped, boing, thunder(Float), cart, whale }
 
 /// Griffe: 1-4 mit einer Taste, 5-10 mit zwei Tasten gleichzeitig
 let grabNames = ["", "Indy", "Melon", "Nose Grab", "Tail Grab", "Mute", "Stalefish", "Crail", "Seatbelt", "Truck Driver", "Rocket Air"]
@@ -66,7 +66,7 @@ final class Rider {
     var events: [GameEvent] = []
 
     /// 0 = Piste, 1 = Tiefschnee
-    private(set) var powder: Float = 0
+    private(set) var powder: Float = 0, wet: Float = 0
     var speed: Float { simd_length(vel) }
     var d: Float { -pos.z }
     var avalanche: Bool { letters >= uberWord.count }
@@ -151,6 +151,16 @@ final class Rider {
         if let w = course.track.rivers.first(where: { abs(d - $0.d) < 14 }), pos.y < course.waterY(w, pos.x) + 0.4 {      // Platsch: am anderen Ufer geht es weiter
             crashes += 1; comboPts = 0; comboCount = 0; events.append(.splash); place(d: w.d + 14, speed: 14); return
         }
+        if let t = course.splash(pos) { crashes += 1; comboPts = 0; comboCount = 0; events.append(.splash); place(d: t, speed: 17); return }
+        if mode != .crash, !course.carts.isEmpty, let k = course.cartHit(pos) {      // von der Lore gerammt
+            let push: Float = course.cartX(k, course.time + 0.1) > course.cartX(k, course.time) ? 1 : -1
+            vel = V3(push * 6, 5, vel.z * 0.35); crash()
+        }
+        if !course.jellies.isEmpty, mode == .ground || mode == .air && vel.y < 0, let j = course.jellyAt(pos.x, d), pos.y < course.terrain(pos.x, d) + 0.9 {
+            if mode == .air { land(course.normal(pos.x, d, kicker: -1)) }
+            if mode == .ground { vel.y += 8.5; pos.y += 0.95; course.jellyHit[j] = course.time; events.append(.boing); startAir() }
+        }
+        wet += ((mode == .ground ? course.wetAt(pos.x, d) : 0) - wet) * damp(20, dt)
         powder += ((mode == .ground && onSnow ? course.powderAt(pos.x, d) : 0) - powder) * damp(9, dt)
         if mode != .ground { ice *= exp(-10 * dt) }
         airBlend += ((mode == .air ? 1 : 0) - airBlend) * damp(9, dt)
@@ -295,6 +305,7 @@ final class Rider {
     private func air(_ dt: Float, _ c: Controls) {
         airTime += dt
         vel.y -= Self.airG(vel.y) * dt
+        vel.x += course.wind(course.time) * dt
         move(dt, 0.3)
         tti = timeToGround()
         // Flugbahn sanft so biegen, dass die Landung auf der Piste liegt
@@ -517,6 +528,8 @@ final class Rider {
     }
 
     // MARK: Sturz
+    /// Von der Lawine erwischt
+    func bury() { if mode != .crash { crash() }; meter = 0; if !avalanche { uberReady = false } }
     private func crash() {
         mode = .crash; crashT = 0; crashes += 1
         comboPts = 0; comboCount = 0; grab = 0; uber = 0; charge = 0
@@ -577,6 +590,11 @@ struct Autopilot {
             }
             // Brücke: rechtzeitig in die Mitte
             if let q = r.course.track.rivers.first(where: { d > $0.d - 75 && d < $0.d + 11 }) { tx = r.course.center(min(look, q.d + 20)) + clamp(lane, -3, 3) }
+            // Loren ausweichen: vorausrechnen, wo sie beim Kreuzen steht
+            if let q = r.course.carts.first(where: { $0.d > d + 3 && $0.d < d + 55 }) {
+                let x = r.course.cartX(q, r.course.time + (q.d - d) / max(r.speed, 8)), c0 = r.course.center(q.d)
+                if abs(x - tx) < 5.5 { tx = x + (x > c0 ? -7 : 7) }
+            }
             let want = atan2(tx - r.pos.x, look - d)
             c.steer = clamp(wrapAngle(want - r.heading) * 3.5 + r.course.path.kappa(d + 4) * r.speed / (2.1 - min(r.speed / 42, 1)), -1, 1)
             c.pitch = 1

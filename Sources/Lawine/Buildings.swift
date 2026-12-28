@@ -3,9 +3,9 @@ import Foundation
 
 /// Gebäude je Strecke: Hochhäuser, Feuertempel, Iglus, Forschungsstation, Wehrturm, Kapelle, Viadukt
 extension World {
-    private static let snow = V3(0.92, 0.95, 1), one = Quat(ix: 0, iy: 0, iz: 0, r: 1)
+    static let snow = V3(0.92, 0.95, 1), one = Quat(ix: 0, iy: 0, iz: 0, r: 1)
     /// Baukasten an einem Platz: lokales z zeigt zur Piste, y = 0 ist der Boden
-    private struct Kit {
+    struct Kit {
         let w: World, p: V3, q: Quat
         func at(_ o: V3) -> V3 { p + q.act(o) }
         func box(_ o: V3, _ s: V3, _ c: V3, _ m: Float = 1, _ r: Quat = World.one) { w.statics.add(.box, trs(at(o), q * r, s), c, m) }
@@ -25,6 +25,7 @@ extension World {
             case .keep: keep(k, &g)
             case .chapel: chapel(k)
             case .hut: break
+            default: landmark(s, k)
             }
         }
         for v in course.viaducts { viaduct(v) }
@@ -169,7 +170,7 @@ extension World {
 
     /// Wasserfläche, Wasserfall und Holzbrücke über die Schlucht
     func rivers() {
-        let c = course, wood = V3(0.30, 0.17, 0.085), st = V3(0.33, 0.32, 0.31)
+        let c = course, sweet = theme == .candy, wood = sweet ? V3(0.78, 0.50, 0.24) : theme == .blossom ? V3(0.62, 0.09, 0.05) : V3(0.30, 0.17, 0.085), st = sweet ? V3(0.92, 0.45, 0.60) : V3(0.33, 0.32, 0.31)
         for r in c.track.rivers {
             let cx = c.center(r.d), s = ti.count, lip = c.halfW(r.d) + Course.fallT
             func grid(_ rows: Int, _ cols: Int, _ v: (Int, Int) -> TV) {
@@ -198,7 +199,7 @@ extension World {
                 if abs(x - cx) < c.deckHalf(r.d) + 1 { continue }
                 statics.add(.rock, trs(V3(x, low + 0.1, -d), Quat(angle: g2() * 6, axis: UP), V3(q, q * 0.8, q)), V3(0.19, 0.19, 0.20), 5)
             }
-            for _ in 0..<34 {          // Eisvorhang neben dem Fall
+            for _ in 0..<(sweet || theme == .blossom ? 0 : 34) {          // Eisvorhang neben dem Fall
                 let sd: Float = g2() < 0.5 ? -1 : 1, l = 2 + g2() * 6, x = cx + r.side * (lip - 0.6 - g2())
                 statics.add(.cone, trs(V3(x, up - g2() * 9, -(c.riverD(r, x) + sd * (6.6 + g2() * 2.4))), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.2 + l * 0.06, l, 0.2 + l * 0.06)), V3(0.5, 0.8, 0.95), 4)
             }

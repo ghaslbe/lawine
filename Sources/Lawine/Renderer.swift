@@ -12,7 +12,7 @@ struct Camera { var eye = V3(0, 5, 10), target = V3(), up = UP, fov: Float = 1.1
 
 struct Frame {
     var cam = Camera(), focus = V3(), mood = Mood.all[0], time: Float = 0
-    var blur: Float = 0, dim: Float = 0
+    var blur: Float = 0, dim: Float = 0, flash: Float = 0
     var list = DrawList(), parts: [Part] = [], trails: [Part] = []
 }
 
@@ -147,8 +147,9 @@ final class Renderer {
         let m = f.mood
         u.cam = V4(c.eye, 1); u.sunDir = V4(sun, 0); u.sunCol = V4(m.sunCol, 0); u.ambSky = V4(m.sky, 0); u.ambGround = V4(m.ground, 0)
         u.skyTop = V4(m.top, 0); u.skyHor = V4(m.hor, 0); u.params = V4(f.time, m.night, m.fog, m.aurora)
+        if f.flash > 0 { let k = f.flash * 0.6, c = V4(0.75, 0.85, 1.15, 0); u.ambSky += c * (0.9 * k); u.ambGround += c * (0.5 * k); u.skyHor += c * (0.7 * k); u.skyTop += c * (0.45 * k) }      // Blitz
         u.camRight = V4(view.columns.0.x, view.columns.1.x, view.columns.2.x, 0); u.camUp = V4(view.columns.0.y, view.columns.1.y, view.columns.2.y, 0)
-        u.theme = V4(world.course.track.theme == .lava ? 1 : 0, world.course.track.theme == .powder ? 1 : 0, 0, 0)
+        u.theme = V4(world.course.track.theme == .lava ? 1 : 0, world.course.track.theme == .powder ? 1 : 0, world.course.track.theme.code, 0)
         if m.night > 0 || u.theme.x > 0 {
             let near = world.lamps.sorted { simd_distance_squared($0, f.focus) < simd_distance_squared($1, f.focus) }.prefix(8).map { V4(path.bend($0), u.theme.x > 0 ? 0.6 : 1.5) }
             withUnsafeMutablePointer(to: &u.l0) { p in for (i, l) in near.enumerated() { p[i] = l } }

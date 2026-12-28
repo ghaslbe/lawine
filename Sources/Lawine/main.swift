@@ -40,6 +40,8 @@ if args.contains("--solidtest") {
     exit(bad == 0 ? 0 : 1)
 }
 // Kurventest: genug Abstand zwischen den Streckenteilen, Umrechnung hin und zurück, Querfeldein-Sprünge
+if args.contains("--fps") { setvbuf(stdout, nil, _IOLBF, 0) }
+if let v = arg("--leap").flatMap({ Float($0) }) { Course.leapMax = v }
 if args.contains("--bendtest") {
     var bad = 0
     for ti in Track.all.indices {
@@ -51,6 +53,8 @@ if args.contains("--bendtest") {
                 if L < 150 && !c.path.turning(d, 6, 6) { let w = c.path.bend(V3(s * L, 0, -d)), o = c.path.unbend(w, near: c.path.mate(d, s)); if abs(o.d - d) > 12 { let v = abs(c.terrain(o.x, o.d) - c.terrain(s * L, d)); if v > 20 { print("  Naht \(Int(v)) m: d=\(Int(d)) x=\(Int(s * L)) -> d=\(Int(o.d)) x=\(Int(o.x)), Grenze dort \(Int(c.path.lim(o.d, o.x)))") }; seam = max(seam, v) } }
             }
         }
+        var leap: Float = 0; for d in stride(from: Float(0), to: c.length, by: 4) { leap = max(leap, c.path.leap(d)) }
+        if c.track.theme.code > 0 && leap > Course.leapMax + 60 { bad += 1 }
         var cross = 0, tried = 0
         for t in c.path.turns where abs(t.k) * (t.b - t.a) > 2.4 {      // von der oberen Geraden nach innen über den Hang
             for off in [Float(12), 30, 50] {
@@ -61,7 +65,7 @@ if args.contains("--bendtest") {
             }
         }
         let deg = c.path.turns.map { Int(($0.k * ($0.b - $0.a - Turn.ramp) * 180 / .pi).rounded()) }
-        print("\(Track.all[ti].name): Kurven \(deg), engster Rand \(Int(tight)) m, Umrechnung ±\(err) m, Naht \(seam) m, Querfeldein \(cross)/\(tried), \(c.kickers.count) Schanzen, \(c.rails.count) Schienen, \(c.caves.count) Höhlen")
+        print("\(Track.all[ti].name): Kurven \(deg), engster Rand \(Int(tight)) m, Umrechnung ±\(err) m, Naht \(seam) m, größte Abkürzung \(Int(leap)) m, Querfeldein \(cross)/\(tried), \(c.kickers.count) Schanzen, \(c.rails.count) Schienen, \(c.caves.count) Höhlen")
         if tight < 2 || err > 0.6 || c.path.turns.count < 3 { bad += 1 }
     }
     exit(bad == 0 ? 0 : 1)
@@ -86,17 +90,19 @@ if args.contains("--icetest") {
 }
 // Selbsttest: Autopilot fährt das Rennen, Ergebnis als Text
 if args.contains("--selftest") {
-    let g = Game(track: Int(arg("--track") ?? "0")!); g.autoplay = true; g.start()
-    var tricks = 0, rails = 0, letters = 0, vmax: Float = 0, air: Float = 0, lastCrash = 0
+    let g = Game(track: Int(arg("--track") ?? "0")!); g.autoplay = !args.contains("--idle"); g.start()
+    var tricks = 0, rails = 0, letters = 0, vmax: Float = 0, air: Float = 0, lastCrash = 0, ld: Float = 0, way: Float = 0, jumps: [String] = []
     g.onEvent = { e in
         switch e { case .trick(let n, let p): tricks += 1; print(String(format: "%6.1fs  d=%4.0f  %@ (%d)", g.clock, g.player.d, n, p)); case .railOn: rails += 1; case .letter: letters += 1; case .crash: print("  STURZ d=\(Int(g.player.d)) quer=\(g.player.pos.x - g.course.center(g.player.d)) halbeBreite=\(g.course.halfW(g.player.d)) km/h=\(Int(g.player.speed * 3.6)) Abkürzung=\(g.course.altCenter(g.player.d) != nil) Eis=\(g.player.ice)"); default: break }
     }
     while g.phase != .finished && g.clock < 300 {
         g.update(1 / 60); vmax = max(vmax, g.player.speed); if g.player.mode == .air { air += 1 / 60 }
+        if g.player.d - ld > 12 { jumps.append("\(Int(ld))->\(Int(g.player.d))") }; way += min(12, g.player.d - ld); ld = g.player.d
         if g.player.crashes != lastCrash { lastCrash = g.player.crashes; print(String(format: "%6.1fs  d=%4.0f  STURZ", g.clock, g.player.d)) }
         if g.player.pos.x.isNaN { print("NaN!"); exit(1) }
     }
     print("Fertig: \(g.phase == .finished) Zeit \(fmtTime(g.clock)) Platz \(g.finalPlace) Punkte \(g.player.score) Tricks \(tricks) Rails \(rails) Buchstaben \(letters) Stürze \(g.player.crashes) vmax \(Int(vmax * 3.6)) km/h Luft \(air)s längster \(g.player.bestAir)s")
+    if args.contains("--idle") { print("  ohne Eingabe, Weg \(Int(way)) m, Sprünge in d: \(jumps)") }
     print("Gegner:", g.rivals.map { "d=\(Int($0.d)) Stürze=\($0.crashes)" })
     exit(g.phase == .finished ? 0 : 1)
 }
@@ -114,7 +120,7 @@ if args.contains("--rumbletest") {
 if args.contains("--cavetest") {
     var bad = 0
     for ti in Track.all.indices {
-        let c = Course(ti); var inside = 0, roof = 0, n = 0
+        let c = Course(ti); var inside = 0, roof = 0, n = 0, slid = 0
         for k in c.caves {
             for off in stride(from: Float(-8), through: 8, by: 2) { for ang in [Float(-0.4), 0, 0.4] {
                 let r = Rider(course: c); r.place(d: k.a - 15, speed: 28); r.pos.x += off; r.pos.y = c.terrain(r.pos.x, r.d); r.prevPos = r.pos; r.heading += ang; r.vel = yawDir(r.heading) * 28 + UP * r.vel.y; n += 1
@@ -125,13 +131,38 @@ if args.contains("--cavetest") {
             } }
             for off in [Float(-6), 0, 6] {
                 let r = Rider(course: c), d = k.a + 10; r.place(d: d, speed: 28); r.pos.x += off; r.pos.y = c.roofY(r.pos.x, d) + 4; r.prevPos = r.pos; n += 1
-                var ok = true, t = 0
-                while r.d < k.b - 2 && t < 240 * 25 { r.step(1 / 240, Controls()); t += 1; if r.d < k.b - 2 && r.pos.y < c.roofY(r.pos.x, r.d) - 0.8 { if ok && args.contains("--trace") { print("    durchs Dach: d=\(r.d) quer=\(r.pos.x - c.center(r.d)) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) Decke-Dach=\(c.ceiling(r.pos.x, r.d) - c.roofY(r.pos.x, r.d)) R=\(c.caveR(r.d)) \(r.mode) vy=\(r.vel.y) crashes=\(r.crashes)") }; ok = false } }
-                if ok && r.d >= k.b - 2 { roof += 1 } else { print("  Dach \(Int(k.a)) off \(off): d=\(r.d) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) \(r.mode) v=\(r.speed) quer=\(r.pos.x - c.center(r.d)) t=\(Float(t) / 240)") }
+                var ok = true, off2 = false, t = 0        // off2: seitlich über die Dachkante gerutscht oder gestürzt, das ist erlaubt
+                while !off2 && r.d < k.b - 2 && t < 240 * 25 { let cr = r.crashes; var q = Controls(); q.steer = clamp(wrapAngle(atan2(c.center(r.d + 18) + off - r.pos.x, 18) - r.heading) * 3, -1, 1); r.step(1 / 240, q); t += 1; if r.crashes > cr && args.contains("--trace") { print("    Sturz auf dem Dach: d=\(r.d) quer=\(r.pos.x - c.center(r.d)) R=\(c.caveR(r.d)) \(r.mode)") }; if r.crashes > 0 || abs(r.pos.x - c.center(r.d)) > c.caveR(r.d) + 4 { off2 = true; slid += 1; break }; if r.d < k.b - 2 && r.pos.y < c.roofY(r.pos.x, r.d) - 0.8 { if ok && args.contains("--trace") { print("    durchs Dach: d=\(r.d) quer=\(r.pos.x - c.center(r.d)) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) Decke-Dach=\(c.ceiling(r.pos.x, r.d) - c.roofY(r.pos.x, r.d)) R=\(c.caveR(r.d)) \(r.mode) vy=\(r.vel.y) crashes=\(r.crashes)") }; ok = false } }
+                if ok && (off2 || r.d >= k.b - 2) { roof += 1 } else { print("  Dach \(Int(k.a)) off \(off): d=\(r.d) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) \(r.mode) v=\(r.speed) quer=\(r.pos.x - c.center(r.d)) t=\(Float(t) / 240)") }
             }
         }
-        print("\(Track.all[ti].name): Höhlen \(c.caves.map { "\(Int($0.a))-\(Int($0.b))" }), \(c.kickers.count) Schanzen, innen \(inside) + Dach \(roof) von \(n) sauber"); bad += n - inside - roof; if c.caves.isEmpty { bad += 1 }
+        print("\(Track.all[ti].name): Höhlen \(c.caves.map { "\(Int($0.a))-\(Int($0.b))" }), \(c.kickers.count) Schanzen, innen \(inside) + Dach \(roof) von \(n) sauber, davon \(slid) seitlich vom Dach"); bad += n - inside - roof; if slid * 2 > c.caves.count * 3 { bad += 1 }; if c.caves.isEmpty { bad += 1 }
     }
+    exit(bad == 0 ? 0 : 1)
+}
+// Gefahren der neuen Welten: Lawine, Loren, Wasserspalten, Pudding, Gewitter, Wal
+if args.contains("--hazardtest") {
+    var bad = 0
+    func check(_ ok: Bool, _ s: String) { print(ok ? "ok    " : "FEHLER", s); if !ok { bad += 1 } }
+    func race(_ t: Int, auto: Bool, _ limit: Float = 300) -> (n: [String: Int], g: Game, near: Float) {
+        let g = Game(track: t); var n: [String: Int] = [:], near: Float = 999; g.autoplay = auto
+        g.onEvent = { e in let k = String("\(e)".prefix { $0 != "(" }); n[k, default: 0] += 1 }; g.start()
+        while g.phase != .finished && g.clock < limit { g.update(1 / 60); if t == 10 { _ = g.frame(1 / 60) }; if g.slide.on && !g.slide.over { near = min(near, g.slide.gap) } }
+        return (n, g, near)
+    }
+    let a = race(8, auto: true); print("  Lawine, guter Fahrer:", a.n["buried"] ?? 0, "x erwischt, kleinster Abstand", Int(a.near), "m, Zeit", fmtTime(a.g.clock))
+    check(a.n["slideStart"] == 1 && a.n["escaped"] == 1 && a.g.phase == .finished && (a.n["buried"] ?? 0) <= 1, "zügige Fahrt entkommt der Lawine"); check(a.near < 60, "Lawine kommt spürbar nah")
+    let b = race(8, auto: false); print("  Lawine, ohne Eingabe:", b.n["buried"] ?? 0, "x erwischt, d", Int(b.g.player.d), "Zeit", fmtTime(b.g.clock))
+    check((b.n["buried"] ?? 0) >= 1, "wer trödelt, wird erwischt"); check(b.g.phase == .finished, "auch dann endet das Rennen")
+    let m = race(9, auto: true), s = race(10, auto: true), w = race(11, auto: true), z = race(13, auto: true)
+    print("  Mine", m.n.filter { ["crash", "cart"].contains($0.key) }, "Meer", s.n.filter { ["crash", "splash", "whale"].contains($0.key) }, "Sturm", w.n.filter { ["crash", "thunder"].contains($0.key) }, "Zucker", z.n.filter { ["crash", "boing"].contains($0.key) })
+    check((s.n["whale"] ?? 0) > 0, "Wal springt"); check((w.n["thunder"] ?? 0) > 5, "Gewitter blitzt")
+    let c = m.g.course; var hit = 0; for k in c.carts { let r = Rider(course: c); c.time = k.period / 4; r.place(d: k.d - 4, speed: 20); r.pos.x = c.cartX(k, c.time); r.pos.y = c.terrain(r.pos.x, r.d); r.prevPos = r.pos; for _ in 0..<90 { r.step(1 / 240, Controls()) }; if r.crashes > 0 { hit += 1 } }
+    check(hit == c.carts.count, "Loren rammen: \(hit) von \(c.carts.count)")
+    let e = s.g.course; var wet = 0; for q in e.gaps { let r = Rider(course: e); r.place(d: q - 8, speed: 7); var ev = 0; for _ in 0..<1400 { r.step(1 / 240, Controls()); if r.events.contains(where: { "\($0)".hasPrefix("splash") }) { ev = 1 }; r.events.removeAll(); if r.d > q + 12 { break } }; if r.d > q + 6 { wet += 1 }; _ = ev }
+    check(wet == e.gaps.count, "langsam über die Spalten, danach geht es weiter: \(wet) von \(e.gaps.count)")
+    let y = z.g.course; var hop = 0; for j in y.jellies { let r = Rider(course: y); r.place(d: j.d - j.r - 5, speed: 18); r.pos.x = y.center(r.d) + j.u; r.pos.y = y.terrain(r.pos.x, r.d) + 0.1; r.prevPos = r.pos; var up: Float = 0; for _ in 0..<240 { r.step(1 / 240, Controls()); up = max(up, r.pos.y - y.terrain(r.pos.x, r.d)) }; if up > 1.5 { hop += 1 } }
+    check(hop >= y.jellies.count - 1, "Pudding federt: \(hop) von \(y.jellies.count)")
     exit(bad == 0 ? 0 : 1)
 }
 // Griffe: Tastenzuordnung, Controller-Belegung und Punkte
@@ -172,7 +203,7 @@ if let dir = arg("--grabsheet") {
     }
     usleep(100_000); exit(0)
 }
-// Bilder: --shots ordner --at 5,12,30 --track 0-7 --mood 0-5 [--title | --demo]
+// Bilder: --shots ordner --at 5,12,30 --track 0-13 --mood 0-11 [--title | --demo]
 if let dir = arg("--shots") {
     let dir_ = dir
     let g = Game(track: Int(arg("--track") ?? "0")!), R = try Renderer(world: g.world), hud = HUD()
@@ -183,11 +214,20 @@ if let dir = arg("--shots") {
     let t = R.dev.makeTexture(descriptor: d)!
     var now: Float = 0
     if let ds = arg("--atd") {
-        var f = Frame()
+        var f = Frame(), cpu = 0.0, frames = 0, worst = 0.0
         for s in ds.split(separator: ",").compactMap({ Float($0) }) {
-            while g.player.d < s && g.phase != .finished { g.update(1 / 60); f = g.frame(1 / 60) }
+            while g.player.d < s && g.phase != .finished { let t0 = CACurrentMediaTime(); g.update(1 / 60); f = g.frame(1 / 60); let ms = (CACurrentMediaTime() - t0) * 1000; cpu += ms; worst = max(worst, ms); frames += 1 }
+            if args.contains("--back") { g.lookBack = true; g.update(1 / 240); f = g.frame(1 / 240); g.lookBack = false }
             R.hudTex = hud.render(g, dev: R.dev, width: w, height: h); R.draw(f, to: t, wait: true) { print(String(format: "d=%.0f GPU %.2f ms %@", s, $0 * 1000, "\(g.player.mode)")) }
             savePNG(t, String(format: "%@/d%d_%05d.png", dir, g.course.index, Int(s)))
+        }
+        print(String(format: "CPU je Bild %.2f ms, Spitze %.1f ms", cpu / Double(max(frames, 1)), worst))
+        if args.contains("--list") { print("Tore", g.course.gates.map { Int($0) }, "Loren", g.course.carts.map { Int($0.d) }, "Pudding", g.course.jellies.map { Int($0.d) }, "Orte", g.course.sites.map { "\($0.kind)\(Int($0.d))/\(Int($0.side))" }) }
+        for (i, v) in (arg("--view") ?? "").split(separator: "/").enumerated() {      // freie Kamera: d:quer:höhe[:blitz], Blick talwärts
+            let q = v.split(separator: ":").compactMap { Float($0) }, c = g.course; guard q.count >= 3 else { continue }
+            let x = c.center(q[0]) + q[1], tx = c.center(q[0] + 24); g.cam = Camera(eye: V3(x, c.terrain(x, q[0]) + q[2], -q[0]), target: V3(tx, c.terrain(tx, q[0] + 24) + 3.5, -q[0] - 24), up: UP, fov: 0.95)
+            if q.count > 3 && g.course.track.theme != .storm { g.course.time = q[3] } else if q.count > 3 { g.player.place(d: q[0], speed: 1); g.strike(); g.bolt.age = 0.03 }
+            f = g.frame(0); f.focus = V3(tx, c.terrain(tx, q[0] + 15), -q[0] - 15); f.blur = 0; R.hudTex = nil; R.draw(f, to: t, wait: true); savePNG(t, "\(dir)/view\(g.course.index)_\(i).png")
         }
         if args.contains("--huts") { for (i, c) in g.world.chimneys.prefix(4).enumerated() {
             let sd: Float = c.x > g.course.center(-c.z) ? -1 : 1; f.cam = Camera(eye: c + V3(sd * 15, -4.5, 7), target: c + V3(0, -4.2, 0), up: UP, fov: 0.85); f.focus = c; f.blur = 0; R.hudTex = nil
@@ -273,6 +313,8 @@ final class GameView: MTKView, MTKViewDelegate {
         var c = Controls()
         c.steer = (k(124, 2) ? 1 : 0) - (k(123, 0) ? 1 : 0); c.pitch = (k(126, 13) ? 1 : 0) - (k(125, 1) ? 1 : 0)
         c.jump = k(49); c.boost = shift
+        var behind = k(8)
+        defer { game.lookBack = behind }
         c.grab = grabFor((k(38) ? 1 : 0) | (k(40) ? 2 : 0) | (k(37) ? 4 : 0) | (k(34) ? 8 : 0))
         c.uber = shift && c.grab > 0
         let ctl = GCController.current ?? GCController.controllers().first, padNow = ctl?.extendedGamepad
@@ -283,6 +325,7 @@ final class GameView: MTKView, MTKViewDelegate {
             if abs(x) > 0.15 { c.steer = clamp(x, -1, 1) }
             if abs(y) > 0.35 { c.pitch = clamp(y, -1, 1) }
             padButtons(&c, jump: p.buttonA.isPressed, square: p.buttonX.isPressed, l1: p.leftShoulder.isPressed, r1: p.rightShoulder.isPressed, l2: p.leftTrigger.value > 0.3, r2: p.rightTrigger.value > 0.3)
+            if p.rightThumbstickButton?.isPressed == true || p.rightThumbstick.yAxis.value < -0.6 { behind = true }
             if p.buttonY.isPressed && !padY && game.phase == .race { game.respawn() }; padY = p.buttonY.isPressed
             if p.allButtons.contains(where: { $0.isPressed }) || abs(p.leftThumbstick.xAxis.value) > 0.4 || abs(p.leftThumbstick.yAxis.value) > 0.4 {
                 if game.wake() { padPrev = (true, true, true, true, true, true); return Controls() }

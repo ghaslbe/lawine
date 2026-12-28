@@ -19,7 +19,7 @@ final class Audio {
     /// Feste Liedwahl aus dem Menü; nil = automatischer Mix
     private var chosen: URL?, musicDir: URL?, ownFiles: [URL] = []
     static let types = ["mp3", "m4a", "wav", "aiff", "aif", "flac"]
-    private static var titles: [String: String] { ["musik1": "Big Beat", "musik2": "Punk Rock", "musik3": "Drum and Bass", "musik4": "Industrial Metal", "musik5": "Funk Hip-Hop", "musik6": "Electro House", "musik7": "Ska Punk", "menue": tr("Menü-Groove", "Menu Groove")] }
+    private static var titles: [String: String] { ["musik1": "Big Beat", "musik2": "Punk Rock", "musik3": "Drum and Bass", "musik4": "Industrial Metal", "musik5": "Funk Hip-Hop", "musik6": "Electro House", "musik7": "Ska Punk", "musik8": tr("Orchester-Jagd", "Orchestral Chase"), "musik9": tr("Spuk-Beats", "Haunted Beats"), "musik10": tr("Koto-Bass", "Koto Bass"), "musik11": "Bubblegum Pop", "menue": tr("Menü-Groove", "Menu Groove")] }
     var musicName: String {
         guard let c = chosen else { return tr("Automatischer Mix", "Automatic mix") }
         let n = c.deletingPathExtension().lastPathComponent
@@ -94,7 +94,7 @@ final class Audio {
         engine.attach(fx); engine.attach(hall); hall.loadFactoryPreset(.cathedral); hall.wetDryMix = 0
         engine.connect(fx, to: hall, format: shotFormat); engine.connect(hall, to: engine.mainMixerNode, format: shotFormat)
         func node() -> AVAudioPlayerNode { let n = AVAudioPlayerNode(); engine.attach(n); engine.connect(n, to: fx, format: shotFormat); return n }
-        for n in ["carve", "glide", "ice", "wind", "grind", "boost", "crowd", "lava", "wasser", "pulver"] where shots[n] != nil { loops[n] = node() }
+        for n in ["carve", "glide", "ice", "wind", "grind", "boost", "crowd", "lava", "wasser", "pulver", "lawine", "sturm", "meer", "fruehling", "spuk"] where shots[n] != nil { loops[n] = node() }
         for u in list(audioDir?.appendingPathComponent("voice"), ["m4a", "wav"]) {
             guard let f = try? AVAudioFile(forReading: u), f.processingFormat == shotFormat, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { continue }
             calls[u.deletingPathExtension().lastPathComponent] = b
@@ -132,6 +132,7 @@ final class Audio {
         let p = pool[poolNext]; poolNext = (poolNext + 1) % pool.count
         p.stop(); p.volume = vol; p.scheduleBuffer(b, at: nil); p.play(); return true
     }
+    private var lastCart: Float = 0
     private var lastScream = Date.distantPast
     /// Jubel in großen Sprüngen, Aufschrei bei Stürzen; nicht pausenlos. Taste V schaltet beides mit dem Ansager ab
     private func scream(_ kind: String, _ vol: Float) {
@@ -163,6 +164,13 @@ final class Audio {
         case .jump(let c): if !shot("jump", 0.25 + 0.25 * c) { hit(160, 420, 0.22, 0.45, 0.25 + 0.15 * c) }
         case .land(let i): if !shot("land", min(1.3, 0.5 + i * 0.05)) { hit(110, 45, 0.3, 0.6, min(0.8, 0.25 + i * 0.03)) }
         case .shortcut: scream("schrei", 0.6); _ = shot("uber", 0.4)
+        case .slideStart: _ = shot("knack", 1.2); _ = shot("donner2", 0.7); scream("sturz", 0.8)
+        case .buried: _ = shot("crash", 1); _ = shot("knack", 0.8); scream("sturz", 0.8)
+        case .escaped: _ = shot("uber", 0.8); scream("schrei", 0.8); crowdLevel = 1
+        case .boing: _ = shot("boing", 0.8)
+        case .thunder(let m): let v = 1.2 * smooth(260, 20, m) + 0.25; DispatchQueue.main.asyncAfter(deadline: .now() + Double(min(m, 250)) / 340) { [weak self] in _ = self?.shot(m < 80 ? "donner1" : "donner2", v) }
+        case .cart: _ = shot("lore", 0.8)
+        case .whale: _ = shot("wal", 0.9)
         case .splash: _ = shot("land", 1.3); scream("sturz", 0.7)
         case .bigAir: scream("schrei", 0.6)
         case .burn: scream("sturz", 0.8); _ = shot("boost", 0.9); _ = shot("land", 1)
@@ -201,6 +209,13 @@ final class Audio {
         var river: Float = 0
         for w in g.course.track.rivers { let far: Float = abs(w.d - r.d) / 130; river = max(river, 1 - far) }
         _ = ramp("wasser", live ? q * river * river * 1.5 : 0, 0.08); _ = ramp("pulver", glide * r.powder * 0.8)
+        let th = g.course.track.theme, amb: Float = live ? q * (1 - 0.6 * g.cave) : 0
+        _ = ramp("lawine", live && g.slide.fade > 0 ? g.slide.fade * (0.3 + 1.1 * smooth(95, 8, g.slide.gap)) : 0, 0.08)
+        _ = ramp("sturm", th == .storm ? amb * (0.3 + 0.07 * abs(g.course.wind(g.course.time))) : 0, 0.06); _ = ramp("spuk", th == .mine ? (live ? q * 0.6 : 0) : 0, 0.05)
+        _ = ramp("fruehling", th == .blossom ? amb * 0.55 : 0, 0.05); _ = ramp("meer", g.course.strait(r.d, 60) != nil ? amb * 0.7 : 0, 0.05)
+        if r.wet > 0.4 { _ = ramp("wasser", q * 0.9, 0.5) }
+        if live, let k = g.course.carts.first(where: { $0.d > r.d && $0.d - r.d < 60 }), k.d != lastCart { lastCart = k.d; if g.phase == .race { event(.cart) } }
+        if g.phase == .countdown { lastCart = 0 }
         // Publikum an Start, Ziel und großen Schanzen
         let spots = [Float(50), g.course.length] + g.course.kickers.filter { $0.h > 4.5 && !$0.alt }.map(\.d)
         let near = spots.map { max(0, 1 - abs($0 - r.d) / ($0 < 100 || $0 >= g.course.length ? 110 : 50)) }.max() ?? 0
@@ -208,7 +223,7 @@ final class Audio {
         _ = ramp("crowd", g.phase == .paused ? 0 : (g.phase == .title ? 0.12 : 1) * min(1, near + crowdLevel) * 0.45, 0.06)
         if (g.phase == .title) != inMenu && g.phase != .paused {
             inMenu = g.phase == .title
-            playCurrent()
+            if !inMenu, chosen == nil, let n = g.course.track.song, let f = ownFiles.first(where: { $0.deletingPathExtension().lastPathComponent == n }) { play(f) } else { playCurrent() }      // Welten mit eigenem Lied
             if inMenu && !files.isEmpty { track = (track + 1) % files.count }      // nächstes Rennen, nächstes Lied
         }
         // In langen Flügen wird die Musik dumpf und öffnet sich bei der Landung

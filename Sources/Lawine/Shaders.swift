@@ -83,11 +83,14 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   if(in.water>.5){                            // Fluss und Wasserfall
     bool fall=in.water>1.5; float T=u.params.x; float2 q=fall?float2(in.w.z*1.1,in.w.y*.16+T*1.7):float2(in.w.z*.55,in.w.x*.16+in.uv.x*T*1.1);
     float a=fbm3(q*1.6), b=fbm3(q*float2(3.7,2.1)+float2(3,fall?T*1.1:in.uv.x*T*.8)); float edge=smoothstep(.62,1.0,abs(in.uv.y));
+    int TH=int(u.theme.z+.5);
     float foam=fall?smoothstep(.34,.66,a*.55+b*.45+edge*.12):smoothstep(.56,.72,a*.5+b*.5+edge*.30);
     float3 nn=normalize(n+float3(a-.5,0,b-.5)*(fall?.5:.9)); float fr=.06+.7*pow(1-saturate(dot(nn,V)),4.0);
     float sh=shadow(in.sh,n,sm,u); float3 lit=u.sunCol.rgb*(.25+.75*saturate(dot(nn,u.sunDir.xyz)))*sh+u.ambSky.rgb*1.3+lamps(in.w,n,u);
     float3 c=mix(float3(.015,.17,.22),float3(.05,.40,.46),b)*lit; float3 R=reflect(-V,nn); R.y=abs(R.y); if(!fall) c=mix(c,skyColor(R,u,false),fr);
-    c=mix(c,float3(.88,.95,1)*lit,foam*(fall?.95:.8)); return float4(fog(c,in.w,u,1),1); }
+    if(TH==6){ c=mix(float3(.10,.035,.012),float3(.30,.13,.05),b)*lit; c+=u.sunCol.rgb*sh*pow(saturate(dot(nn,normalize(V+u.sunDir.xyz))),50.0)*.5; foam*=.6; }
+    if(TH==3){ float ic=smoothstep(.60,.70,fbm3(in.w.xz*.23)+.25*vn(in.w.xz*1.7)-.08); c*=.55; foam=ic; }
+    c=mix(c,(TH==6?float3(.52,.29,.15):float3(.88,.95,1))*lit,foam*(fall?.95:.8)); return float4(fog(c,in.w,u,1),1); }
   if(in.cave>1.5){                            // Eiswand: tiefes Blau, leuchtende Adern, Glanz
     float dp=in.cave-2; float2 q=float2(in.uv.x*.42,in.w.z*.30); float f=fbm(q), h=fbm(q*3.1+5);
     if(u.theme.x>.5){                         // Lavahöhle: Basalt mit glühenden Rissen, unten vom Strom beleuchtet
@@ -99,6 +102,20 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
       c+=mix(float3(2.0,.32,.03),float3(3.4,1.2,.15),vein)*vein*pulse*.62*(1-smoothstep(60.0,150.0,dist));
       float open=1-dp; c+=float3(.3,.2,.2)*(u.sunCol.rgb*.10+u.ambSky.rgb*.5)*open*open;
       return float4(fog(c,in.w,u,.35),1); }
+    int TH=int(u.theme.z+.5);
+    if(TH==3){                                // Schiffsrumpf: Planken mit Reif
+      float pl=in.uv.x*.95, id=floor(pl), fr=fract(pl), L=in.w.z*.11+in.w.x*.11+h21(float2(id,3))*7; float tone=h21(float2(id,floor(L))); float grain=vn(float2(pl*9,(in.w.z+in.w.x)*.7));
+      float gap=smoothstep(.0,.07,fr)*smoothstep(1.0,.93,fr)*smoothstep(.0,.02,fract(L)); float3 c=float3(.20,.115,.062)*(.55+.75*tone)*(.75+.5*grain)*mix(.18,1.0,gap); c=mix(c,float3(.62,.76,.88),smoothstep(.52,.75,f+n.y*-.12)*.7);
+      c*=float3(.42,.50,.66)+lamps(in.w,n,u)*1.5; float open=1-dp; c+=float3(.45,.55,.7)*(u.sunCol.rgb*.10+u.ambSky.rgb*.5)*open*open*.6; return float4(fog(c,in.w,u,.35),1); }
+    if(TH==2){                                // Stollen: dunkler Fels mit grünen und violetten Erzadern
+      float x1=dfdx(f+h*.4), y1=dfdy(f+h*.4); float3 a=dfdx(in.w), b=dfdy(in.w), r1=cross(b,n), r2=cross(n,a); float dt=dot(a,r1); n=normalize(abs(dt)*n-sign(dt)*(x1*r1+y1*r2)*1.8);
+      float2 k=q*1.3+f*1.6; float v=(1-smoothstep(.0,.024,abs(vn(k)-.5)))*smoothstep(.45,.62,vn(q*.7+9)); float3 g=mix(float3(.1,1.4,.7),float3(.9,.25,1.6),smoothstep(.4,.6,vn(q*.23+2)));
+      float3 c=mix(float3(.06,.055,.06),float3(.20,.18,.17),smoothstep(.3,.75,f*.6+h*.4))*(float3(.45,.62,.62)+lamps(in.w,n,u)*1.5); c+=g*v*(.7+.3*sin(u.params.x*1.1+f*9))*(1-smoothstep(50.0,130.0,dist));
+      float open=1-dp; c+=float3(.2,.26,.26)*(u.sunCol.rgb*.2+u.ambSky.rgb*.7)*open*open; return float4(fog(c,in.w,u,.35),1); }
+    if(TH==6){                                // Zuckerhöhle: verdrehte Streifen
+      float s=fract(in.uv.x*.055+(in.w.z+in.w.x)*.035+f*.25); float w=fwidth(s)+.01; float a=smoothstep(.0,w,s)*(1-smoothstep(.33,.33+w,s)), b=smoothstep(.5,.5+w,s)*(1-smoothstep(.72,.72+w,s));
+      float3 c=mix(mix(float3(.98,.86,.90),float3(.95,.30,.52),a),float3(.45,.85,.72),b)*(.72+.35*h); float up=saturate(-n.y*.5+.5); c*=mix(.55,1.0,up); float3 R=reflect(-V,n); c+=.35*pow(1-saturate(dot(n,V)),3.0)+.5*pow(saturate(R.y*.4+h*.7),10.0);
+      return float4(fog(c*.85,in.w,u,.35),1); }
     float ddx=dfdx(f+h*.35), ddy=dfdy(f+h*.35); float3 a=dfdx(in.w), b=dfdy(in.w), r1=cross(b,n), r2=cross(n,a); float dt=dot(a,r1);
     n=normalize(abs(dt)*n-sign(dt)*(ddx*r1+ddy*r2)*1.3);
     float2 k=q*1.9+f*2.2; float vein=(1-smoothstep(.0,.035,abs(vn(k)-.5)))+.5*(1-smoothstep(.0,.03,abs(vn(k*2.3+3)-.5)));
@@ -126,8 +143,17 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   alb*=1-.16*saturate(tr)*groom*(1-smoothstep(50.0,130.0,dist));
   float ln0=u.theme.x; float rk=smoothstep(mix(.60,.93,ln0),mix(.50,.80,ln0),normalize(in.n).y+(fbm3(xz*.22)-.5)*.35)*smoothstep(mix(8.0,3.0,ln0),mix(16.0,9.0,ln0),t); float gg=saturate(-in.water); rk=max(rk,smoothstep(.0,.12,gg)*smoothstep(.93,.80,normalize(in.n).y));
   float3 rock=mix(float3(.13,.115,.11),float3(.30,.27,.25),fbm3(float2(xz.x+xz.y,in.w.y*2.5)*.5)); rock=mix(rock,rock*float3(.36,.30,.30),ln0);
-  alb=mix(alb,rock,rk);
-  float pn=smoothstep(.25,.62,vn(float2(in.uv.x*1.1,in.w.z*.09))*.6+vn(float2(in.uv.x*5,in.w.z*.35))*.4); alb=mix(alb,in.c.rgb/max(in.c.a,.001)*mix(.8,1.15,a),saturate(in.c.a)*pn*.85*(1-rk));
+  int TH=int(u.theme.z+.5); if(TH==6) rock=mix(float3(.17,.065,.03),float3(.36,.16,.075),fbm3(float2(xz.x+xz.y,in.w.y*2.5)*.5));
+  alb=mix(alb,rock,rk); float melt=0;
+  float pn=smoothstep(.25,.62,vn(float2(in.uv.x*1.1,in.w.z*.09))*.6+vn(float2(in.uv.x*5,in.w.z*.35))*.4); if(TH==5&&in.c.g>in.c.b*1.6&&in.c.g>in.c.r*1.6){ melt=smoothstep(.0,.16,in.c.g*1.12-vn(xz*.11)*.55-vn(xz*.5)*.3-vn(xz*2.6)*.14)*(1-rk); } else alb=mix(alb,in.c.rgb/max(in.c.a,.001)*mix(.8,1.15,a),saturate(in.c.a)*pn*.85*(1-rk));
+  if(melt>0){                                 // Frühlingswiese mit Halmen und Blumen
+    float bl=vn(xz*float2(9,9))*.6+vn(xz*float2(27,23))*.4; float3 gr=mix(float3(.065,.16,.03),float3(.24,.40,.09),bl*.8+.35*(vn(xz*.09)-.4)); gr=mix(gr,float3(.24,.17,.09),smoothstep(.62,.8,vn(xz*.35+7))*.55);
+    float2 fc=floor(xz*2.6), ff=fract(xz*2.6)-.5; float fh=h21(fc); if(fh>.90) gr=mix(gr,fh>.965?float3(1,.8,.12):fh>.93?float3(1,.45,.65):float3(1,.97,.95),smoothstep(.22,.12,length(ff+(h21(fc+3)-.5)*.4))*(1-smoothstep(18.0,50.0,dist)));
+    alb=mix(alb,gr,melt); n=normalize(n+float3(bl-.5,0,vn(xz*21)-.5)*.35*melt*near); }
+  if(TH==6){                                  // Zuckerguss mit Streuseln
+    alb*=mix(float3(1),float3(1.0,.80,.88),smoothstep(.3,.75,vn(xz*.055))*(1-rk)); float2 k=xz*2.2+n.xz*.2, id=floor(k), q=fract(k)-.5; float hh=h21(id), an=hh*43; q=float2(q.x*cos(an)-q.y*sin(an),q.x*sin(an)+q.y*cos(an));
+    float3 sc=hh>.97?float3(.95,.15,.35):hh>.94?float3(.15,.7,.55):hh>.91?float3(1,.65,.08):hh>.88?float3(.3,.45,.95):float3(.6,.25,.85); alb=mix(alb,sc,step(.85,hh)*smoothstep(.10,.06,abs(q.y))*smoothstep(.34,.28,abs(q.x))*(1-smoothstep(22.0,60.0,dist))*(1-rk)); }
+  if(TH==2) alb*=mix(1.0,.62,smoothstep(.45,.75,vn(xz*.17)))*mix(1.0,.7,rk);
   // blankes Eis: blau, spiegelnd, mit Rissen und Luftblasen
   float ic=smoothstep(.34,.52,in.ice+(vn(xz*.9)-.5)*.30+(vn(xz*3.1)-.5)*.14)*step(.02,in.ice);
   if(ic>0){
@@ -142,19 +168,23 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   float cv=saturate(in.cave); float sh=shadow(in.sh,n,sm,u)*(1-cv);
   float nl=dot(n,u.sunDir.xyz); float dif=saturate(mix(nl,nl*.8+.2,.35*(1-rk)));
   float3 amb=mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5);
-  amb=mix(amb,mix(float3(.03,.15,.27)*mix(1.0,.6,u.params.y),float3(.20,.075,.035),u.theme.x)*(.7+.6*vn(in.w.xz*.12)),cv); if(u.theme.x>.5) alb*=1-.55*cv;
+  amb=mix(amb,mix(float3(.03,.15,.27)*mix(1.0,.6,u.params.y),TH==2?float3(.07,.13,.12):TH==3?float3(.12,.11,.12):TH==5?float3(.30,.12,.10):TH==6?float3(.55,.34,.44):float3(.20,.075,.035),TH>1&&TH!=4?1.0:u.theme.x)*(.7+.6*vn(in.w.xz*.12)),cv); if(u.theme.x>.5) alb*=1-.55*cv;
   float3 c=alb*(u.sunCol.rgb*dif*sh+amb+lamps(in.w,n,u));
   float3 H=normalize(V+u.sunDir.xyz);
   c+=u.sunCol.rgb*sh*pow(saturate(dot(n,H)),40.0)*.12*(1-rk);
   if(ic>0){ float fr=.10+.75*pow(1-saturate(dot(n,V)),4.0); float3 R=reflect(-V,n); R.y=abs(R.y);
     c=mix(c,mix(skyColor(R,u,false),float3(.05,.38,.62),cv),fr*ic*.85); c+=u.sunCol.rgb*sh*ic*pow(saturate(dot(n,H)),220.0)*2.2; c+=float3(.0,.05,.10)*ic*(1-u.params.y*.6); }
+  if(TH==5&&in.lava>.02){                     // Schmelzwasserbach
+    float wt=smoothstep(.30,.52,in.lava+(vn(xz*1.9)-.5)*.3); float2 fl=xz*1.4+float2(u.params.x*1.3,u.params.x*.5); float ra=fbm3(fl), rb=fbm3(fl*2.3+4); float3 wn=normalize(float3(ra-.5,1.6,rb-.5)); float3 R=reflect(-V,wn); R.y=abs(R.y);
+    float3 wc=mix(float3(.05,.17,.17),float3(.13,.32,.32),ra)*(amb*1.2+u.sunCol.rgb*sh*.6); wc=mix(wc,skyColor(R,u,false),.25+.6*pow(1-saturate(dot(wn,V)),4.0)); wc+=u.sunCol.rgb*sh*pow(saturate(dot(wn,H)),180.0)*2.5; wc=mix(wc,float3(.85,.93,.95)*(amb+u.sunCol.rgb*sh*.7),smoothstep(.60,.72,rb)*.7);
+    c=mix(c*(1-.35*smoothstep(.05,.3,in.lava)),wc,wt); }
   if(ln0>.5&&t>0){                            // glühende Risse im Fels, Lavaströme mit warmem Saum
     float2 k=xz*.16+fbm3(xz*.09)*2.4; float v=(1-smoothstep(.0,.035,abs(vn(k)-.5)))*smoothstep(.45,.6,vn(xz*.035+4));
     c+=float3(2.2,.42,.04)*v*rk*(.6+.4*sin(u.params.x*.9+xz.x*.2))*smoothstep(10.0,18.0,t)*1.3;
     float lv=in.lava+(vn(xz*1.3)-.5)*.35*step(.02,in.lava); c*=1-.8*smoothstep(.12,.4,lv); c+=float3(1.1,.26,.03)*smoothstep(.02,.45,in.lava)*.35;
     c=mix(c,lavaC(xz*.55,u.params.x),smoothstep(.42,.55,lv)); }
   float2 sp=xz*38; float s=h21(floor(sp)); float tw=saturate(sin(s*400+dot(V,float3(90,70,80))));
-  c+=u.sunCol.rgb*step(.992,s)*pow(tw,6)*smoothstep(.45,.1,length(fract(sp)-.5))*sh*(1-smoothstep(6.0,22.0,dist))*2.2*(1-rk);
+  c+=u.sunCol.rgb*step(.992,s)*pow(tw,6)*smoothstep(.45,.1,length(fract(sp)-.5))*sh*(1-smoothstep(6.0,22.0,dist))*2.2*(1-rk)*(1-melt);
   return float4(fog(c,in.w,u,1),1);
 }
 // Bergkulisse
@@ -166,7 +196,8 @@ fragment float4 mountF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
   float3 n=normalize(normalize(in.n)-float3(g.x,0,g.y)*2.6);
   float rk=smoothstep(.70,.52,n.y+(fbm(p*3)-.5)*.45);
   float3 alb=mix(float3(.90,.93,1)*(1-.45*u.theme.x),float3(.13,.14,.19)*(1-.6*u.theme.x),max(rk*.92,u.theme.x*.7));
-  float forest=smoothstep(60.0,-120.0,in.c.x+(fbm(p*2)-.5)*260);
+  int TH=int(u.theme.z+.5); if(TH==6) alb=mix(float3(.98,.72,.84),float3(.34,.16,.10),rk*.85); if(TH==2||TH==4) alb*=.6; if(TH==5) alb=mix(alb,mix(float3(.10,.20,.07),float3(.55,.32,.38),smoothstep(.45,.65,vn(p*6))),smoothstep(190.0,-20.0,in.c.x+(fbm(p*2)-.5)*220)*.9);
+  float forest=(TH==6||TH==5)?0.0:smoothstep(60.0,-120.0,in.c.x+(fbm(p*2)-.5)*260);
   alb=mix(alb,float3(.10,.14,.15),forest*step(.42,vn(p*14))*.8);
   float3 c=alb*(u.sunCol.rgb*saturate(dot(n,u.sunDir.xyz))+mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5));
   float3 f=fog(c,in.w,u,mix(.17,.24,u.params.y));
@@ -182,6 +213,10 @@ vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device M
   float t; return u.lightVP*float4(bend((I[k].m*float4(float3(v[i].p),1)).xyz,B,t),1); }
 fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n), V=normalize(u.cam.xyz-in.w); float m=in.c.a; float3 alb=in.c.rgb;
+  if(m>7.5){                                  // Gelee: durchscheinend, satte Farbe, Glanzlicht
+    float sh=shadow(in.sh,n,sm,u), nv=saturate(dot(n,V)); float3 L=u.sunDir.xyz, H=normalize(V+L); float3 R=reflect(-V,n); R.y=abs(R.y);
+    float3 c=alb*(u.sunCol.rgb*(.35+.5*saturate(dot(n,L)*.6+.4)*sh)+u.ambSky.rgb*1.1+lamps(in.w,n,u)); c+=alb*alb*u.sunCol.rgb*pow(saturate(dot(-V,L)*.5+.5),2.0)*.5*(1-nv);
+    c=mix(c,skyColor(R,u,false),.05+.35*pow(1-nv,4.0)); c+=u.sunCol.rgb*sh*pow(saturate(dot(n,H)),120.0)*2.0; return float4(fog(c,in.w,u,1),1); }
   if(m>6.5) return float4(fog(lavaC(float2(in.w.x+in.w.z,in.w.y*.55+u.params.x*.9)*.8,u.params.x),in.w,u,.6),1);
   if(m>2.5&&m<3.5) return float4(fog(alb*mix(1.0,3.2,u.params.y),in.w,u,1),1);
   float cd=length(u.cam.xyz-in.w); if(m>1.5&&m<2.5&&cd<7&&h21(floor(in.pos.xy))>smoothstep(2.5,7.0,cd)) discard_fragment();

@@ -53,6 +53,8 @@ final class Path {
     func lim(_ d: Float, _ side: Float) -> Float { turns.isEmpty ? 190 : look(lims[side < 0 ? 0 : 1], d) }
     func mid(_ d: Float, _ side: Float) -> Float { look(mids[side < 0 ? 0 : 1], d) }
     func mate(_ d: Float, _ side: Float) -> Float { mates[side < 0 ? 0 : 1][Int(clamp((d + Self.off) / Float(Self.step), 0, Float(mates[0].count) - 1))] }
+    /// Größter Sprung nach vorn, wenn man hier quer zum Nachbarhang fährt
+    func leap(_ d: Float) -> Float { max(lim(d, -1) < Self.far ? mate(d, -1) - d : 0, lim(d, 1) < Self.far ? mate(d, 1) - d : 0) }
     func kappa(_ d: Float) -> Float { turns.isEmpty ? 0 : at(d).w }
     func theta(_ d: Float) -> Float { turns.isEmpty ? 0 : at(d).z }
     /// Kurve in der Nähe? m = Vorlauf und Nachlauf

@@ -20,6 +20,7 @@ jobs:
           Lawine.app/Contents/MacOS/Lawine --solidtest
           Lawine.app/Contents/MacOS/Lawine --cavetest
           Lawine.app/Contents/MacOS/Lawine --bendtest
+          Lawine.app/Contents/MacOS/Lawine --hazardtest
       - run: ditto -c -k --keepParent Lawine.app Lawine.zip
       - name: Publish
         env:

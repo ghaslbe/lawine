@@ -4,7 +4,7 @@ import Foundation
 struct Inst { var m: M4; var c: V4 }
 struct TV { var p: V4; var n: V4; var c = V4(); var e = V4() }
 struct Part { var ps: V4; var c: V4 }
-enum Prim: Int, CaseIterable { case box, sphere, cyl, cone, tree, gem, rock }
+enum Prim: Int, CaseIterable { case box, sphere, cyl, cone, tree, gem, rock, puff }
 
 /// Materialcode in color.w: 1 matt, 2 verschneit, 3 leuchtend, 4 Eis, 5 Fels, 6 Schneehaube, 7 Lava
 struct DrawList {
@@ -85,6 +85,10 @@ func buildPrims() -> MeshData {
             tri(a, b, c, na, nb, nc); tri(a, c, e, na, nc, ne)
         } }
     }
+    part { // Büschel: grobe, beulige Kugel mit wenigen Dreiecken
+        func p(_ i: Int, _ j: Int) -> V3 { let t = Float(j) / 5 * .pi, n = ring(i % 9, 9) * sin(t) + UP * -cos(t); return n * (j == 0 || j == 5 ? 0.85 : 0.82 + 0.34 * noise(Float(i % 9) * 1.7 + 3, Float(j) * 2.3)) }
+        for j in 0..<5 { for i in 0..<9 { let a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), e = p(i, j + 1); let n = { (v: V3) -> V3 in safeNorm(v, UP) }; tri(a, b, c, n(a), n(b), n(c)); tri(a, c, e, n(a), n(c), n(e)) } }
+    }
     return m
 }
 
@@ -106,6 +110,18 @@ struct Mood {
              top: V3(0.035, 0.012, 0.03), hor: V3(0.42, 0.10, 0.035), night: 0.6, fog: 0.0013),
         Mood(de: "Blaue Stunde", en: "Blue Hour", sun: V3(0.7, 0.24, -0.55), sunCol: V3(1.25, 0.55, 0.62), sky: V3(0.15, 0.19, 0.42), ground: V3(0.12, 0.11, 0.24),
              top: V3(0.03, 0.05, 0.24), hor: V3(0.72, 0.36, 0.52), night: 0.35, fog: 0.0011),
+        Mood(de: "Schneetreiben", en: "Whiteout", sun: V3(0.4, 0.5, -0.5), sunCol: V3(0.80, 0.78, 0.76), sky: V3(0.30, 0.35, 0.44), ground: V3(0.22, 0.24, 0.29),
+             top: V3(0.24, 0.33, 0.48), hor: V3(0.70, 0.77, 0.86), fog: 0.0021),
+        Mood(de: "Geisterstunde", en: "Witching Hour", sun: V3(-0.5, 0.5, -0.6), sunCol: V3(0.30, 0.52, 0.52), sky: V3(0.075, 0.14, 0.19), ground: V3(0.06, 0.10, 0.10),
+             top: V3(0.012, 0.028, 0.05), hor: V3(0.07, 0.20, 0.19), night: 0.85, fog: 0.0017),
+        Mood(de: "Polarlicht", en: "Northern Lights", sun: V3(0.6, 0.35, -0.6), sunCol: V3(0.72, 0.58, 0.72), sky: V3(0.12, 0.20, 0.36), ground: V3(0.08, 0.12, 0.22),
+             top: V3(0.012, 0.04, 0.14), hor: V3(0.24, 0.32, 0.50), night: 0.6, fog: 0.0010, aurora: 1),
+        Mood(de: "Gewitter", en: "Thunderstorm", sun: V3(-0.4, 0.55, -0.5), sunCol: V3(0.42, 0.46, 0.56), sky: V3(0.15, 0.18, 0.25), ground: V3(0.11, 0.12, 0.16),
+             top: V3(0.05, 0.06, 0.10), hor: V3(0.22, 0.25, 0.32), night: 0.4, fog: 0.0019),
+        Mood(de: "Kirschblüte", en: "Cherry Spring", sun: V3(0.6, 0.55, -0.4), sunCol: V3(1.30, 1.00, 0.76), sky: V3(0.24, 0.27, 0.42), ground: V3(0.24, 0.21, 0.20),
+             top: V3(0.10, 0.27, 0.62), hor: V3(0.95, 0.70, 0.76), fog: 0.0012),
+        Mood(de: "Zuckerwatte", en: "Cotton Candy", sun: V3(0.55, 0.5, -0.45), sunCol: V3(1.22, 0.96, 0.82), sky: V3(0.30, 0.25, 0.44), ground: V3(0.32, 0.20, 0.28),
+             top: V3(0.30, 0.34, 0.82), hor: V3(1.0, 0.60, 0.80), fog: 0.0012),
     ]
 }
 
@@ -116,6 +132,8 @@ final class World {
     var chunks: [(d0: Float, d1: Float, start: Int, count: Int)] = []
     var statics = DrawList()
     var lamps: [V3] = [], chimneys: [V3] = [], fires: [V3] = []
+    /// Rotoren der Windräder und Leuchtfeuer, werden je Bild bewegt
+    var rotors: [(p: V3, r: Float, a: Float)] = [], beacons: [V3] = []
     private var hot: Bool { course.track.theme == .lava }
     var mv: [TV] = [], mi: [UInt32] = []
     private var g = RNG(77)
@@ -124,7 +142,7 @@ final class World {
 
     init(_ c: Course) {
         course = c
-        terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers()
+        terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers(); wonders()
         for i in statics.l.indices { statics.l[i].sort { $0.m.columns.3.z > $1.m.columns.3.z } }
     }
 
@@ -140,7 +158,7 @@ final class World {
                 let d = d0 + Float(r) * step, cx = c.center(d)
                 for i in 0..<nc {
                     let x = clamp(cx + us[i], -c.path.lim(d, -1) - 0.8, c.path.lim(d, 1) + 0.8), over = abs(cx + us[i] - x) > 2.5, h = c.terrain(x, d) - (over ? 16 : 0)      // Schürze: schließt Nähte zum Nachbarhang
-                    b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: premul(c.paint(x, d)), e: V4(c.iceAt(x, d), self.caveDepth(x, d), c.lavaAt(x, d), -c.gorge(x, d)))
+                    b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: self.tint(c, x, d), e: V4(c.iceAt(x, d), self.caveDepth(x, d), c.brooks.isEmpty ? c.lavaAt(x, d) : c.wetAt(x, d), -c.gorge(x, d)))
                 }
             }
         }
@@ -154,6 +172,8 @@ final class World {
             chunks.append((d0 + Float(r) * step, d0 + Float(e) * step, s, ti.count - s)); r = e
         }
     }
+
+    private func tint(_ c: Course, _ x: Float, _ d: Float) -> V4 { let m = c.melt(x, d); return m > 0 ? V4(0, m, 0, m) : premul(c.paint(x, d)) }
 
     private func kickers() {
         for k in course.kickers {
@@ -200,6 +220,7 @@ final class World {
         return smooth(k.a, k.a + 16, d) * (1 - smooth(k.b - 16, k.b, d))
     }
     private func caves() {
+        let stone = hot || theme == .mine, tip: V3? = theme == .mine ? V3(0.13, 0.12, 0.12) : theme == .candy ? V3(0.95, 0.55, 0.70) : theme == .blossom ? V3(0.45, 0.70, 0.72) : nil
         let nu = 44, c = course
         for k in c.caves {
             let s = ti.count, nd = Int((k.b - k.a) / 2)
@@ -229,14 +250,15 @@ final class World {
                 }, 5)
                 for i in 3...nu - 3 { for _ in 0..<2 {                 // Eiszapfen am Rand
                     let p = inner(i, d), l = g.range(0.7, 3.4) * smooth(0.15, 0.6, sin(angle(i)))
-                    statics.add(.cone, trs(p + V3(g.range(-0.5, 0.5), 0.35, z * g.range(-0.3, 0.9)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.16 + l * 0.05, l, 0.16 + l * 0.05)), hot ? V3(0.12, 0.095, 0.09) : V3(0.45, 0.78, 0.95), hot ? 1 : 4)
+                    statics.add(.cone, trs(p + V3(g.range(-0.5, 0.5), 0.35, z * g.range(-0.3, 0.9)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.16 + l * 0.05, l, 0.16 + l * 0.05)), tip ?? (hot ? V3(0.12, 0.095, 0.09) : V3(0.45, 0.78, 0.95)), stone || tip != nil ? 1 : 4)
                 } }
             }
             chunks.append((k.a - 3, k.b + 3, s, ti.count - s))
             for _ in 0..<150 {
                 let i = Int(g.range(7, Float(nu) - 7)), d = g.range(k.a + 4, k.b - 4), p = inner(i, d), l = min(g.range(0.5, 4.2), max(0.4, p.y - c.base(d) - 6.5))
-                statics.add(.cone, trs(p + UP * 0.3, Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.12 + l * 0.07, l, 0.12 + l * 0.07) * (hot ? V3(2.2, 1, 2.2) : V3(1, 1, 1))), hot ? V3(0.10, 0.075, 0.07) : V3(0.16, 0.42, 0.66), hot ? 1 : 4)
+                statics.add(.cone, trs(p + UP * 0.3, Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.12 + l * 0.07, l, 0.12 + l * 0.07) * (hot ? V3(2.2, 1, 2.2) : V3(1, 1, 1))), tip ?? (hot ? V3(0.10, 0.075, 0.07) : V3(0.16, 0.42, 0.66)), stone || tip != nil ? 1 : 4)
             }
+            themedCave(k)
             if hot {      // Lavafälle an den Wänden, Licht entlang der Ströme
                 var d = k.a + 16
                 while d < k.b - 10 {
@@ -245,7 +267,7 @@ final class World {
                     lamps.append(V3(x - sd * 2.5, y + 2.2, -d)); d += g.range(17, 27)
                 }
             }
-            let shine = hot ? [V3(1.7, 0.42, 0.04), V3(1.9, 0.75, 0.08), V3(1.4, 0.18, 0.03)] : [V3(0.05, 0.75, 1.3), V3(0.55, 0.22, 1.5), V3(0.05, 1.1, 0.85)]
+            let shine = hot ? [V3(1.7, 0.42, 0.04), V3(1.9, 0.75, 0.08), V3(1.4, 0.18, 0.03)] : crystal ?? [V3(0.05, 0.75, 1.3), V3(0.55, 0.22, 1.5), V3(0.05, 1.1, 0.85)]
             var d = k.a + 7
             while d < k.b - 6 {
                 for sd in [Float(-1), 1] where g.next() < 0.75 {
@@ -261,13 +283,14 @@ final class World {
     }
 
     private func mountains() {
-        let na = hot ? 720 : 360, nr = hot ? 70 : 26
+        let na = hot ? 720 : 360, nr = hot ? 70 : theme == .blossom ? 60 : 26
         func h(_ x: Float, _ z: Float) -> Float {
             let r = sqrt(x * x + z * z)
             var a: Float = 1, s: Float = 0, f: Float = 0.0017
             for _ in 0..<6 { let n = 1 - abs(noise(x * f + 31, z * f + 7) * 2 - 1); s += a * n * n; a *= 0.48; f *= 2.1 }
             let valley = 0.55 + 0.45 * smooth(-0.9, 0.3, z / r)
             var y = -420 + smooth(850, 2100, r) * 690 * s * valley
+            if theme == .blossom { let q = simd_length(V2(x + 300, z + 1900)); if q < 1300 { let c = 1 - q / 1300; y = max(y, -420 + 1220 * pow(c, 1.5) - 40 * smooth(90, 30, q)) } }
             if hot {      // Vulkan mit Krater talwärts
                 let q = simd_length(V2(x - 420, z + 1750)); if q < 1150 { let c = 1 - q / 1150; y = max(y, -420 + 1130 * pow(c, 1.35) - 260 * smooth(150, 30, q)) }
             }
@@ -522,6 +545,7 @@ final class World {
         var prev: [V3] = [], d: Float = 10, i = 0
         while d < course.maxD - 40 {
             var x = course.center(d) * 0.55 + s * 52; while course.offTrack(x, d) < 9 { x += s * 4 }
+            if course.strait(d, 6) != nil { x = course.center(d) + s * (course.halfW(d) + 24) }
             if !course.path.inside(x, d, 9) { prev = []; d += 30; continue }
             let y = course.terrain(x, d), t = V3(x, max(y + 15, course.base(d) + 26), -d)
             statics.limb(V3(x, y - 1, -d), t, 0.42, V3(0.20, 0.24, 0.30), 1, caps: false)
@@ -566,6 +590,7 @@ final class World {
 
     private func props() {
         for t in course.trees {
+            if themedTree(t) { continue }
             let green = (hot ? V3(0.055, 0.042, 0.04) : V3(0.035, 0.085, 0.06)) * g.range(0.8, 1.3)
             statics.add(.tree, trs(t.pos, Quat(angle: g.range(0, 6.28), axis: UP), V3(t.h * 0.88, t.h, t.h * 0.88) * (hot ? V3(0.6, 1, 0.6) : V3(1, 1, 1))), green, hot ? 1 : 2)
         }
@@ -574,13 +599,14 @@ final class World {
             let ring = hot ? V3(1.8, 0.5, 0.05) : Self.neon[(n + course.index) % 3]
             for i in 0..<r.pts.count - 1 {
                 let a = r.pts[i] - down, b = r.pts[i + 1] - down
-                statics.limb(a, b, r.r, pipe ? steel : i % 6 < 3 ? V3(0.95, 0.45, 0.04) : V3(0.07, 0.25, 0.75))
+                statics.limb(a, b, r.r, railTone(i, pipe) ?? (pipe ? steel : i % 6 < 3 ? V3(0.95, 0.45, 0.04) : V3(0.07, 0.25, 0.75)))
                 if pipe && i % 4 == 1 { let m = (a + b) / 2, f = simd_normalize(b - a); statics.limb(m - f * 0.09, m + f * 0.09, r.r * 1.16, steel * 0.55, 1, caps: false); if i % 8 == 1 { statics.limb(m + f * 0.2, m + f * 0.34, r.r * 1.06, ring, 3, caps: false) } }
                 if i % (pipe ? 3 : 2) == 0 { let p = a; statics.limb(p, V3(p.x, course.terrain(p.x, -p.z) - 0.3, p.z), pipe ? r.r * 0.42 : 0.06, V3(0.12, 0.13, 0.16), 1, caps: false) }
             }
             if pipe { for (p, q) in [(r.pts[0], r.pts[1]), (r.pts[r.pts.count - 1], r.pts[r.pts.count - 2])] { let f = simd_normalize(p - q), e = p - down; statics.limb(e - f * 0.05, e + f * 0.12, r.r * 1.2, ring, 3, caps: false) } }
         }
         for k in course.rocks {
+            if themedRock(k) { continue }
             let q = Quat(angle: g.range(0, 6.28), axis: UP), tone = hot ? V3(0.10, 0.082, 0.08) : simd_mix(V3(0.30, 0.235, 0.17), V3(0.20, 0.20, 0.22), V3(repeating: g.next()))
             statics.add(.rock, trs(k.pos + UP * k.h * 0.28, q, V3(k.r * 1.12, k.h, k.r * 1.12)), tone, 5)
             // dicke Schneehaube mit Überhang
@@ -595,7 +621,7 @@ final class World {
                 if i > 0 && i < 4 { for k in 0..<3 { let il = g.range(1.2, 3.2); statics.add(.cone, trs(c + V3(Float(k - 1) * 2.3, -2.3, g.range(-2, 2)), Quat(angle: .pi, axis: V3(1, 0, 0)), V3(0.22, il, 0.22)), V3(0.5, 0.8, 0.95), 4) } }
             }
         }
-        for (i, d) in course.gates.enumerated() { neonGate(d, i) }
+        for (i, d) in course.gates.enumerated() where !themedGate(d) { neonGate(d, i) }
         fences(); lift()
         arch(24); arch(L)
         // Start- und Zieldorf sowie einzelne Hütten
@@ -612,12 +638,12 @@ final class World {
         for k in course.kickers where k.h > 4.5 && !k.alt { if !course.nearRiver(k.d, 40) { crowd(k.d - 8, k.d + 14, 20) } }
         var d: Float = 20, i = 0
         while d < course.maxD - 60 {
-            for s in [Float(-1), 1] where !course.nearRiver(d, 13) {
+            for s in [Float(-1), 1] where !course.nearRiver(d, 13) && course.strait(d, 10) == nil {
                 let p = at(d, s, 0.4), c = s < 0 ? V3(0.85, 0.07, 0.08) : V3(0.05, 0.22, 0.8)
                 statics.limb(p, p + UP * 1.9, 0.05, c)
                 statics.add(.sphere, trs(p + UP * 2.1, Quat(angle: 0, axis: UP), V3(0.3, 0.3, 0.06)), c)
             }
-            if i % 2 == 0 && !course.nearCave(d + 9, 6) && !course.nearRiver(d + 9, 14) {
+            if i % 2 == 0 && !course.nearCave(d + 9, 6) && !course.nearRiver(d + 9, 14) && course.strait(d + 9, 10) == nil {
                 let s: Float = i % 4 == 0 ? 1 : -1, p = at(d + 9, s, 2.2), top = p + UP * 5
                 statics.limb(p, top, 0.08, V3(0.04, 0.045, 0.06))
                 statics.add(.box, trs(top + UP * 0.3, Quat(angle: 0, axis: UP), V3(0.4, 0.55, 0.4)), V3(1.0, 0.74, 0.38), 3)

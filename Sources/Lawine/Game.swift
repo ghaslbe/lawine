@@ -26,6 +26,7 @@ final class Game {
     static let demoDelay: Float = 15
     private var orbit: Float = 0, orbitSide: Float = 1
     var cam = Camera()
+    private var drift = V2()
     private var camDir = V3(0, 0, -1), camPos = V3(), shake: Float = 0, camInit = false, fov: Float = 1.05
     private var acc: Float = 0
     var padConnected = false
@@ -41,6 +42,13 @@ final class Game {
     private var ps: [P] = []
     private var ribbon: [[V3]] = [[], []]
     private var rng = RNG(5)
+    var slide = Slide(), bolt = Bolt(), nextBolt: Float = 4, whaleN = -1, whaleD: Float = 0, whaleWet: Float = 0
+    /// Blick zurück, solange die Taste gehalten wird
+    var lookBack = false
+    func roll(_ a: Float, _ b: Float) -> Float { rng.range(a, b) }
+    func notify(_ e: GameEvent) { handle(e) }
+    func impact(_ p: V3) { for _ in 0..<70 { let d = rng.dir(); emit(p, V3(d.x * 7, abs(d.y) * 12, d.z * 7), rng.range(0.4, 1.1), rng.range(0.05, 0.16), V4(0.6, 0.75, 1, -0.9), 9) }; if simd_length(p - player.pos) < 90 { shake = max(shake, 0.35) } }
+    func water(_ p: V3, _ n: Int) { for _ in 0..<n { let a = rng.range(0, 6.28), s = rng.range(1, 6); emit(p + V3(cos(a) * 1.5, 0, sin(a) * 2.5), V3(cos(a) * s, rng.range(3, 11), sin(a) * s), rng.range(0.7, 1.7), rng.range(0.2, 0.75), V4(0.8, 0.92, 1, 0.4), 9) } }
     private struct Spark { var p: V3, v: V3, life: Float, max: Float }
     private var sparks: [Spark] = []
     /// 0 = draußen, 1 = in der Eishöhle
@@ -65,6 +73,7 @@ final class Game {
         moodIndex = Track.all[trackIndex].mood; moodT = 0; trackT = 0; best = Self.best(trackIndex)
         let want = trackIndex
         if let w = cache[want] { use(w); return }
+        if cache.count > 5 { cache = cache.filter { abs($0.key - want) < 3 } }      // höchstens ein paar Welten im Speicher halten
         loading = true
         DispatchQueue.global(qos: .userInitiated).async {
             let w = World(Course(want))
@@ -86,6 +95,7 @@ final class Game {
             r.pos.x += [-4, 3.6, -7.5][i]; r.pos.y = course.terrain(r.pos.x, r.d); r.prevPos = r.pos
         }
         clock = 0; finishTimes = [:]; ps = []; sparks = []; cave = 0; ribbon = [[], []]; trail = [[], [], [], []]; camInit = false; popupT = 9; bannerT = 9; newRecord = false; acc = 0
+        slide = Slide(); bolt = Bolt(); nextBolt = 4; whaleN = -1; course.time = 0; course.jellyHit = course.jellyHit.map { _ in -99 }
     }
     func start() { setup(); phase = .countdown; count = 3.2 }
     func toTitle() { setup(); phase = .title }
@@ -124,6 +134,7 @@ final class Game {
     }
 
     private func fixed(_ h: Float) {
+        hazards(h)
         var c = input
         if autoplay || phase == .title || phase == .finished { c = demo.controls(player); demoKeys = c }
         if phase == .finished { c.boost = false; c.jump = false; c.pitch = player.d > course.length + 60 ? -1 : 0 }
@@ -169,6 +180,10 @@ final class Game {
         case .sketchy: say(tr("WACKLIG!", "SKETCHY!")); burst(player.pos, 40, 5, V3(1, 1, 1))
         case .uberReady: say(tr("ÜBER-TRICKS BEREIT!", "UBER TRICKS READY!"))
         case .shortcut: say(tr("ABKÜRZUNG!", "SHORTCUT!"))
+        case .slideStart: shake = 1.4; say(tr("DER HANG BRICHT! FAHR!", "THE SLOPE IS BREAKING! RIDE!"))
+        case .buried: shake = 1; say(tr("VON DER LAWINE ERWISCHT!", "CAUGHT BY THE AVALANCHE!")); burst(player.pos, 260, 9, V3(1, 1, 1))
+        case .escaped: say(slide.caught == 0 ? tr("DER LAWINE ENTKOMMEN! +10.000", "OUTRAN THE AVALANCHE! +10,000") : tr("GESCHAFFT!", "MADE IT!")); fireworks(near: true)
+        case .boing: burst(player.pos, 30, 5, V3(1, 0.5, 0.7))
         case .splash: shake = 0.5; say(tr("PLATSCH!", "SPLASH!")); burst(player.pos, 160, 8, V3(0.6, 0.85, 1))
         case .burn: shake = 0.5; say(tr("HEISS!", "HOT!")); embers(player.pos, 90, 7)
         case .letter(let n): letterT = 0; if n < 6 { say(tr("BUCHSTABE", "LETTER") + " \(uberWord[n - 1])!") }
@@ -229,9 +244,10 @@ final class Game {
             for _ in 0..<3 where rng.next() < dt * 30 { emit(V3(x + rng.range(-1.5, 1.5), y, -q.d + rng.range(-4.5, 4.5)), V3(-q.side * rng.range(0.5, 3.5), rng.range(1.5, 6), rng.range(-1, 1)), rng.range(1.2, 2.6), rng.range(0.7, 1.7), V4(0.85, 0.93, 1, 0.20), 1.3) }
         }
         for (k, r) in riders.enumerated() where simd_length(r.pos - player.pos) < 160 {
+            if r.wet > 0.3 && r.speed > 5 { for _ in 0..<Int(r.speed * 14 * dt + rng.next()) { let s: Float = rng.next() < 0.5 ? -1 : 1, sd = simd_cross(safeNorm(r.vel, V3(0, 0, -1)), UP); emit(r.pos + sd * s * 0.3, r.vel * rng.range(0.4, 0.8) + sd * s * rng.range(1.5, 6) + UP * rng.range(1.5, 5.5), rng.range(0.4, 0.9), rng.range(0.06, 0.2), V4(0.72, 0.9, 1, 0.5), 9) } }
             let f = safeNorm(r.vel, yawDir(r.heading)), side = simd_normalize(simd_cross(f, r.normal))
             if r.mode == .ground && r.speed > 5 {
-                let carve = abs(r.steerS) * smooth(6, 26, r.speed) + r.slip * 3
+                let carve = (abs(r.steerS) * smooth(6, 26, r.speed) + r.slip * 3) * (1 - 0.9 * smooth(0.55, 0.9, course.melt(r.pos.x, r.d)))
                 if r.powder > 0.2 {      // Pulverfahne: hoch, weich, hängt in der Luft
                     var m = (r.speed * 3.2 + carve * 170) * r.powder * dt + rng.next()
                     while m > 1 { m -= 1; let sd: Float = rng.next() < 0.5 ? -1 : 1, out: Float = r.steerS > 0 ? -1 : 1
@@ -317,6 +333,11 @@ final class Game {
         cam.target = p + UP * 1.25 + (phase == .title ? V3() : (camDir * 3.5 + UP * (slope * 3.0)) * (1 - orbit))
         cam.up = simd_normalize(UP + simd_cross(camDir, UP) * r.steerS * 0.05 * (r.mode == .ground ? 1 : 0))
         fov += ((phase == .title ? 0.95 : 1.02 + 0.2 * sf + (r.boosting ? 0.14 : 0)) - fov) * damp(4, dt)
+        if slide.on && !slide.over { shake = max(shake, 0.42 * smooth(55, 5, slide.gap)) }
+        if lookBack && phase == .race {
+            let w = course.path.kappa(p.z * -1), e = p + camDir * 5.5 + UP * 2.6; _ = w
+            cam.eye = V3(e.x, max(e.y, course.ground(e.x, -e.z, e.y + 3).h + 1), e.z) + V3(sin(time * 71), cos(time * 83), 0) * shake * 0.25; cam.target = p - camDir * 9 + UP * 2.4; cam.up = UP
+        }
         cam.fov = fov
     }
 
@@ -334,8 +355,25 @@ final class Game {
         for p in ps { let k = p.life / p.max; f.parts.append(Part(ps: V4(p.p, p.size * (1.7 - 0.7 * k)), c: V4(p.c.x, p.c.y, p.c.z, p.c.w * min(1, k * 1.6)))) }
         // Schneefall, umlaufend um die Kamera
         var g = RNG(1)
-        let hot = course.track.theme == .lava
-        for _ in 0..<800 {
+        let hot = course.track.theme == .lava, th = course.track.theme, gust = course.wind(course.time)
+        f.flash = flash; wonders(&f, dt)
+        let flakes = th == .blossom ? 330 : th == .candy ? 420 : th == .mine ? 260 : 800, fall: Float = th == .storm ? 9 : th == .avalanche ? 3.2 : th == .blossom ? 0.9 : 1.5
+        drift += V2((th == .storm ? 2 + gust * 1.3 : th == .avalanche ? 4 : 0.8) * dt, 0)
+        if th == .storm || th == .avalanche || th == .blossom || th == .candy || th == .mine {
+            for i in 0..<flakes {
+                let b: Float = 36, q = V3(g.next() * b + drift.x + (th == .blossom ? 1.5 * sin(time * 0.9 + Float(i)) : 0), g.next() * b - time * fall, g.next() * b) - cam.eye
+                let w = V3(q.x - floor(q.x / b) * b, q.y - floor(q.y / b) * b, q.z - floor(q.z / b) * b) - b / 2, near = smooth(18, 11, simd_length(w)) * smooth(1, 3, simd_length(w)), p = cam.eye + w, k = g.next()
+                switch th {
+                case .storm:        // Graupel als Striche, von der Böe schräg gestellt
+                    let v = V3(2 + gust * 1.3, -fall, 0) * 0.045, s = safeNorm(simd_cross(v, w), UP) * 0.011, col = V4(1.1, 1.2, 1.4, 0.55 * near * (1 - cave)), A = Part(ps: V4(p - s, -1), c: col), B = Part(ps: V4(p + s, 1), c: col), C = Part(ps: V4(p - v - s, -1), c: col), D = Part(ps: V4(p - v + s, 1), c: col)
+                    f.trails += [A, B, C, B, D, C]
+                case .blossom: f.parts.append(Part(ps: V4(p, 0.035 + 0.03 * k), c: V4(1.15, 0.55 + 0.25 * k, 0.72, 0.9 * near)))
+                case .candy: f.parts.append(Part(ps: V4(p, 0.034), c: V4(World.sweets[i % 5] * 1.3, 0.9 * near)))
+                case .mine: f.parts.append(Part(ps: V4(p, k < 0.25 ? 0.03 : 0.018), c: k < 0.25 ? V4(0.15, 0.9, 0.5, -0.6 * near) : V4(0.6, 0.7, 0.7, 0.45 * near)))
+                default: f.parts.append(Part(ps: V4(p, 0.03), c: V4(1, 1, 1, 0.8 * near * (1 - cave))))
+                }
+            }
+        } else { for _ in 0..<800 {
             let b: Float = 36, q = V3(g.next() * b + time * 0.8, g.next() * b - time * (hot ? -0.9 : 1.5), g.next() * b) - cam.eye
             let w = V3(q.x - floor(q.x / b) * b, q.y - floor(q.y / b) * b, q.z - floor(q.z / b) * b) - b / 2
             let near = smooth(18, 11, simd_length(w)) * smooth(1, 3, simd_length(w))
@@ -343,7 +381,7 @@ final class Game {
                 let glim = g.next() < 0.3; f.parts.append(Part(ps: V4(cam.eye + w, glim ? 0.026 : 0.018), c: glim ? V4(1, 0.32, 0.04, -0.8 * near) : V4(0.35, 0.32, 0.32, 0.5 * near * (1 - cave)))); continue
             }
             f.parts.append(Part(ps: V4(cam.eye + w, 0.022), c: V4(1, 1, 1, 0.75 * (1 - cave) * near)))
-        }
+        } }
         if hot {          // Rauchfahne über dem Vulkan, relativ zur Kamera (Größe über 100)
             for i in 0..<26 { let u = (time * 0.012 + Float(i) / 26).truncatingRemainder(dividingBy: 1), a = Float(i) * 2.4
                 let p = V3(420 + sin(a) * 60 + u * u * 700, 500 + u * 760, -1750 + cos(a) * 60), low = 1 - smooth(0, 0.3, u)

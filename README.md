@@ -10,18 +10,22 @@
 | ![Neon Park](docs/neon-park.jpg) | ![Lava cave](docs/lava-cave.jpg) |
 | ![Powder Dream](docs/powder-dream.jpg) | ![Twin Serpent](docs/twin-serpent.jpg) |
 | ![Waterfall and bridge](docs/waterfall.jpg) | ![Ice cave](docs/ice-cave.jpg) |
+| ![Avalanche Run](docs/avalanche-run.jpg) | ![Ghost Works](docs/ghost-works.jpg) |
+| ![Frozen Sea](docs/frozen-sea.jpg) | ![Storm Ridge](docs/storm-ridge.jpg) |
+| ![Blossom Valley](docs/blossom-valley.jpg) | ![Sugar Mountain](docs/sugar-mountain.jpg) |
 | ![Rider](docs/rider.jpg) | ![Mountain hut](docs/hut.jpg) |
 
 ## Features
 
-- Eight tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
+- Fourteen tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
 - Open slopes: leave the track before a hairpin and drop down to the part below
 - A volcano with lava streams and lava caves, deep powder that keeps your tracks, rivers with waterfalls and bridges, viaducts, a neon city
+- An avalanche that chases you down the slope, a haunted mine with rolling carts, ice floes with a shipwreck and a whale, a thunderstorm with gusts and lightning, a cherry blossom valley where the snow melts, and a candy mountain with bouncy jelly
 - Glowing ice caves you can ride through, or over the roof
 - Track map with all four riders
 - Controller support with rumble
-- An announcer calls out your tricks when you land them, riders cheer and scream, seven songs
-- Six lighting moods, from alpine morning to polar night with northern lights
+- An announcer calls out your tricks when you land them, riders cheer and scream, eleven songs
+- Twelve lighting moods, from alpine morning to polar night with northern lights
 - Spins, flips, grabs, grinds, combos and uber tricks. Six uber tricks spell L-A-W-I-N-E and unlock endless boost
 - Three AI opponents
 - Demo mode after 15 seconds without input, including the keys being pressed
@@ -54,11 +58,12 @@ open Lawine.app
 | J K L I | Four grabs, two keys together for six more; with Shift and a full bar: uber tricks |
 | R / P / M / N | Back on track, pause, music on/off, next song |
 | V | Announcer and rider voices on/off |
+| C | Hold to look back |
 | T / G | In the menu: choose music, switch language |
 
 Holding a grab longer, a grab you have not used in this race, and several grabs in one jump all earn extra points.
 
-**Controller** (for example a PS4 controller, paired over Bluetooth in System Settings): left stick to steer, spin and flip, Cross to jump, L1 R1 L2 R2 for grabs (two together for more), Square to boost and, with a grab, uber tricks, Triangle to reset, Options to pause. Tested with a DualShock 4.
+**Controller** (for example a PS4 controller, paired over Bluetooth in System Settings): left stick to steer, spin and flip, Cross to jump, L1 R1 L2 R2 for grabs (two together for more), Square to boost and, with a grab, uber tricks, Triangle to reset, right stick pressed or pulled down to look back, Options to pause. Tested with a DualShock 4.
 
 **Your own music:** put audio files into a folder named `mp3` next to `Lawine.app` and pick them in the menu with T.
 
@@ -69,22 +74,24 @@ Holding a grab longer, a grab you have not used in this race, and several grabs 
 | `Course` | Tracks and terrain |
 | `Path` | Bends the world along the track |
 | `Rider` | Physics, tricks, autopilot |
-| `Scene`, `Buildings` | World, props, buildings, lighting moods |
+| `Scene`, `Buildings`, `Landmarks`, `Worlds` | World, props, buildings, lighting moods, themed worlds |
+| `Hazards` | Avalanche, lightning, carts, whale, ghosts |
 | `Figure`, `Loft` | Rider meshes and animation |
 | `Renderer`, `Shaders` | Metal rendering |
 | `Game`, `HUD`, `Audio`, `Language` | Game flow, interface, sound, texts |
 
 Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
-- `--selftest --track 0-7`: the autopilot rides a full race
+- `--selftest --track 0-13`: the autopilot rides a full race
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
 - `--cavetest`: rides through and over every ice cave
 - `--bendtest`: distance between track sections, seams between slopes, riding across hairpins
+- `--hazardtest`: avalanche, carts, gaps between floes, jelly, thunderstorm, whale
 - `--rumbletest`: controller rumble
 - `--grabtest`: grab keys, controller mapping and points
 - `--grabsheet <folder>`: renders every grab
 - `--icetest`: speed gained on each ice patch
-- `--shots <folder> --track 0-7 --mood 0-5 --at 5,12`: renders images
+- `--shots <folder> --track 0-13 --mood 0-11 --at 5,12`: renders images
 
 Music and sound effects were generated with Stable Audio 3; see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
@@ -96,7 +103,7 @@ Inspired by the arcade snowboarding games of the early 2000s. This is an indepen
 
 **Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code.
 
-Acht Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, sechs Lichtstimmungen und sieben Lieder.
+Vierzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, zwölf Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding.
 
 Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 
@@ -110,8 +117,9 @@ Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder 
 | J K L I | Vier Grabs, zwei Tasten zusammen ergeben sechs weitere; mit Shift und voller Leiste Über-Tricks |
 | R / P / M / N | Zurück auf die Piste, Pause, Musik an/aus, nächstes Lied |
 | V | Ansager und Rufe der Fahrer an/aus |
+| C | Halten: Blick zurück |
 | T / G | Im Menü: Musik wählen, Sprache wechseln |
 
-PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, Options macht Pause. Getestet mit einem DualShock 4.
+PS4-Controller (Bluetooth): Stick lenkt, Kreuz springt, L1 R1 L2 R2 greifen, Quadrat boostet und löst mit einem Grab Über-Tricks aus, Dreieck setzt zurück, rechter Stick gedrückt oder nach unten schaut zurück, Options macht Pause. Getestet mit einem DualShock 4.
 
 Eigene Musik: Dateien in einen Ordner `mp3` neben `Lawine.app` legen und im Menü mit T auswählen.
