@@ -10,7 +10,7 @@ struct Controls {
     var uber = false
 }
 enum Mode { case ground, air, rail, crash }
-enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect, burn, splash, shortcut, slideStart, buried, escaped, boing, thunder(Float), cart, whale }
+enum GameEvent { case jump(Float), land(Float), sketchy, crash, trick(String, Int), bank(Int), railOn, uberReady, letter(Int), avalanche, bigAir, perfect, burn, splash, shortcut, slideStart, buried, escaped, boing, thunder(Float), cart, whale, rocket(Float), boom(Float, Bool), fans(Float) }
 
 /// Griffe: 1-4 mit einer Taste, 5-10 mit zwei Tasten gleichzeitig
 let grabNames = ["", "Indy", "Melon", "Nose Grab", "Tail Grab", "Mute", "Stalefish", "Crail", "Seatbelt", "Truck Driver", "Rocket Air"]

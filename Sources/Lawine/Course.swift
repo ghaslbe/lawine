@@ -590,6 +590,12 @@ final class Course {
             trees.append(t0); buckets[Int(floor(d / 8)), default: []].append(t0)
         }
     }
+    /// Platz für ein großes Bauwerk: Bäume weg, das Gebäude selbst ist fest
+    func block(_ p: V3, clear: Float, solid: Float) {
+        func away(_ t: Tree) -> Bool { simd_length(V2(t.pos.x - p.x, t.pos.z - p.z)) < clear }
+        trees.removeAll(where: away); for k in buckets.keys { buckets[k]!.removeAll(where: away) }
+        let b = Int(floor(-p.z / 8)); for k in b - 1...b + 1 { buckets[k, default: []].append(Tree(pos: p, h: 20, r: solid)) }
+    }
     func treeHit(_ p: V3) -> Tree? {
         let b = Int(floor(-p.z / 8))
         for k in b - 1...b + 1 {

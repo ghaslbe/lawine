@@ -207,12 +207,28 @@ fragment float4 mountF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
 vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
   VO o; float4x4 m=I[k].m; float bt; float4 w=float4(bend((m*float4(float3(v[i].p),1)).xyz,B,bt),1);
   float3 s=float3(length_squared(m[0].xyz),length_squared(m[1].xyz),length_squared(m[2].xyz));
+  float ca=I[k].c.a, fr=fract(ca), T=u.params.x; o.ice=h21(m[3].xz);
+  if(fr>.03){ float near=smoothstep(75.0,18.0,length(w.xyz-u.cam.xyz)); w.y+=pow(abs(sin(T*(4.2+fr*5)+fr*40)),1.6)*(.05+.30*near); w.x+=sin(T*3.1+fr*60)*.05; }      // Publikum hüpft
+  if(ca>8.5&&ca<9.5){ float py=max(float(v[i].p[1]),0.0), st=u.theme.z>3.5&&u.theme.z<4.5?3.2:1.0; float g=sin(T*1.1+m[3].x*.06+m[3].z*.05)*.6+.4*sin(T*2.7+m[3].x*.4)+st-1; w.xz+=float2(.8,.35)*g*py*py*.02*st*length(m[1].xyz);
+    w.y+=sin(T*3.3+float(v[i].p[0])*9+m[3].z)*.012*length(m[0].xyz)*st*length(float2(v[i].p[0],v[i].p[2])); }      // Wind
   o.w=w.xyz; o.pos=u.viewProj*w; o.n=rot(float3x3(m[0].xyz,m[1].xyz,m[2].xyz)*(float3(v[i].n)/s),bt);
-  o.uv=float2(v[i].p[0]+v[i].p[2],v[i].p[1]); o.c=I[k].c; o.sh=u.lightVP*w; return o; }
+  o.uv=float2(length(float3(v[i].n)),v[i].p[1]); o.cave=v[i].p[0]; o.c=I[k].c; o.sh=u.lightVP*w; return o; }
 vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
   float t; return u.lightVP*float4(bend((I[k].m*float4(float3(v[i].p),1)).xyz,B,t),1); }
 fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n), V=normalize(u.cam.xyz-in.w); float m=in.c.a; float3 alb=in.c.rgb;
+  if(m>10.5){                                 // Bildschirm: laufende Pfeile, Balken, Wellen
+    float T=u.params.x+in.ice*20, X=in.cave, Y=in.uv.y; int k=int(fmod(floor(T/3.0),3.0)); float p=0; float3 c2=alb.bgr;
+    if(k==0) p=step(.5,fract((Y+abs(X)*.7)*4-T*1.6)); else if(k==1){ float b=floor((X+.5)*9); p=step(Y+.5,.15+.75*abs(sin(T*2.3+b*1.7))*abs(cos(T*1.1+b))); } else p=smoothstep(.08,.0,abs(Y-.3*sin(X*9+T*3)*cos(T)))+step(.8,fract(Y*3+T*.4))*.5;
+    float px=.75+.25*step(.12,fract(X*42))*step(.12,fract(Y*56)); return float4(fog(mix(c2*.10,alb,saturate(p))*px*mix(.8,1.9,u.params.y),in.w,u,1),1); }
+  if(m>9.5){ float b=.22+.78*smoothstep(-.2,.5,sin(u.params.x*2.6+in.ice*50)); return float4(fog(alb*b*mix(1.1,3.2,u.params.y),in.w,u,1),1); }      // blinkende Lichterkette
+  if(m>8.5){                                  // Nadeln und Laub: innen dunkel, Schnee oben, Sonne scheint durch
+    float cd=length(u.cam.xyz-in.w); if(cd<7&&h21(floor(in.pos.xy))>smoothstep(2.5,7.0,cd)) discard_fragment();
+    int TH=int(u.theme.z+.5); float ao=saturate(in.uv.x); float nz=vn(in.w.xz*3.1+in.w.y*2.3), ny=vn(float2(in.w.x+in.w.z,in.w.y)*7.0);
+    alb*=(.30+.95*ao*ao)*(.80+.4*ny); float s=TH==5?0.0:smoothstep(.46,.74,n.y*.50+nz*.55+ao*.10-.08)*smoothstep(.45,.85,ao); alb=mix(alb,float3(.90,.94,1),s*.92);
+    float sh=shadow(in.sh,n,sm,u), nl=dot(n,u.sunDir.xyz); float back=pow(saturate(dot(-V,u.sunDir.xyz)),3.0)*(1-s);
+    float3 amb=mix(u.ambGround.rgb,u.ambSky.rgb,n.y*.5+.5)*(.45+.6*ao); float3 c=alb*(u.sunCol.rgb*(saturate(nl*.75+.25)*sh+back*sh*1.6*ao)+amb+lamps(in.w,n,u));
+    c+=(u.ambSky.rgb*.4+u.sunCol.rgb*.2*sh)*pow(1-saturate(dot(n,V)),4.0)*.35*ao; return float4(fog(c,in.w,u,1),1); }
   if(m>7.5){                                  // Gelee: durchscheinend, satte Farbe, Glanzlicht
     float sh=shadow(in.sh,n,sm,u), nv=saturate(dot(n,V)); float3 L=u.sunDir.xyz, H=normalize(V+L); float3 R=reflect(-V,n); R.y=abs(R.y);
     float3 c=alb*(u.sunCol.rgb*(.35+.5*saturate(dot(n,L)*.6+.4)*sh)+u.ambSky.rgb*1.1+lamps(in.w,n,u)); c+=alb*alb*u.sunCol.rgb*pow(saturate(dot(-V,L)*.5+.5),2.0)*.5*(1-nv);
@@ -314,19 +330,24 @@ fragment float4 trailF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
     float q=abs(U)-.68; float s=7.0*U*exp(-4.2*U*U)-sign(U)*13.0*q*exp(-26*q*q); float3 n=normalize(float3(0,1,0)-sd*s*.42);
     float dl=(dot(n,u.sunDir.xyz)-u.sunDir.y); float dark=saturate(max(-dl,0.0)*1.15+.30*exp(-5*U*U))*k*.78;
     return float4(u.sunCol.rgb*max(dl,0.0)*.45*k+u.ambSky.rgb*dark*.55,dark); }
+  if(in.c.a<-1.9){ float g=(-in.c.a-2)*pow(saturate(1-abs(in.uv.x)),1.2); return float4(in.c.rgb*2.3,.9)*g; }      // Feuerwerk: satte Farbe ohne weißen Kern
   if(in.c.a<0){ float g=-in.c.a*pow(saturate(1-abs(in.uv.x)),1.5); return float4(in.c.rgb*3.2+pow(saturate(1-abs(in.uv.x)*1.6),3)*2.5,.6)*g; }
   float a=in.c.a*(1-smoothstep(.55,1.0,abs(in.uv.x))); return float4(u.ambSky.rgb*in.c.rgb,1)*a; }
 
 fragment float4 brightF(SO in [[stage_in]], texture2d<float> t [[texture(0)]]){
   constexpr sampler s(filter::linear); float3 c=min(t.sample(s,in.uv).rgb,float3(12)); float l=max(c.r,max(c.g,c.b));
   return float4(c*smoothstep(.95,2.2,l),1); }
-struct Post { float4 a; };  // Tempo-Unschärfe, Bildformat, Abdunklung, HUD
+struct Post { float4 a, b; };  // Tempo-Unschärfe, Bildformat, Abdunklung, HUD
 static float3 aces(float3 x){ return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14)); }
 fragment float4 postF(SO in [[stage_in]], constant Post& p [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> b [[texture(1)]], texture2d<float> hud [[texture(2)]]){
   constexpr sampler s(filter::linear,address::clamp_to_edge);
   float2 d=in.uv-float2(.5,.52); float r=length(d*float2(p.a.y,1)); float k=p.a.x*smoothstep(.22,.95,r)*.09;
   float3 c=0; float j=h21(in.pos.xy); for(int i=0;i<8;i++) c+=t.sample(s,in.uv-d*k*(float(i)+j)/8).rgb; c/=8;
   c+=b.sample(s,in.uv).rgb*.55;
+  if(p.b.z>.01){                              // Sonne in der Linse
+    float2 su=p.b.xy, ar=float2(p.a.y,1); float v=0; for(int i=0;i<5;i++){ float2 o=float2(i==1?.006:i==2?-.006:0,i==3?.01:i==4?-.01:0); float2 q=su+o; if(all(q>0)&&all(q<1)) v+=smoothstep(3.0,8.0,t.sample(s,q).r)*.2; }
+    v*=p.b.z; if(v>.01){ float2 e=(in.uv-su)*ar; float an=atan2(e.y,e.x), l=length(e); c+=float3(1,.72,.42)*v*(.10/(1+l*l*60)+.05*pow(abs(cos(an*3)),40.0)*exp(-l*4)+.03*exp(-l*3));
+      float2 ax=.5-su; for(int i=1;i<5;i++){ float2 g=(in.uv-(su+ax*(.55*float(i)+.25)))*ar; float rr=.018+.022*float(i%3), d2=length(g); float3 gc=i==1?float3(.3,.7,1):i==2?float3(1,.5,.2):i==3?float3(.4,1,.5):float3(.7,.4,1); c+=gc*v*.045*smoothstep(rr,rr*.7,d2)*(.4+.6*smoothstep(rr*.4,rr,d2)); } } }
   c=aces(c*.82); float l=dot(c,float3(.3,.59,.11)); c=mix(float3(l),c,1.14);
   c*=1-.32*smoothstep(.45,1.15,r); c*=1-p.a.z;
   if(p.a.w>0){ float4 h=hud.sample(s,in.uv); c=c*(1-h.a)+h.rgb; }

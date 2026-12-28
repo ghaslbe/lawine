@@ -208,6 +208,7 @@ if let dir = arg("--shots") {
     let dir_ = dir
     let g = Game(track: Int(arg("--track") ?? "0")!), R = try Renderer(world: g.world), hud = HUD()
     if let m = arg("--mood") { g.moodIndex = Int(m)! }; g.autoplay = true
+    if args.contains("--splash") { g.splash = Game.splashTime }
     if args.contains("--demo") { g.autoplay = false; g.startDemo() } else if !args.contains("--title") { g.start() }
     let w = 1600, h = 900, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: w, height: h, mipmapped: false)
     d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
@@ -223,18 +224,23 @@ if let dir = arg("--shots") {
     if let ds = arg("--atd") {
         var f = Frame(), cpu = 0.0, frames = 0, worst = 0.0
         for s in ds.split(separator: ",").compactMap({ Float($0) }) {
-            while g.player.d < s && g.phase != .finished { let t0 = CACurrentMediaTime(); g.update(1 / 60); f = g.frame(1 / 60); let ms = (CACurrentMediaTime() - t0) * 1000; cpu += ms; worst = max(worst, ms); frames += 1 }
+            while g.player.d < s && g.phase != .finished { let t0 = CACurrentMediaTime(); g.update(1 / 60); f = g.frame(1 / 60); let ms = (CACurrentMediaTime() - t0) * 1000; cpu += ms; worst = max(worst, ms); frames += 1; if ms > 6 && args.contains("--slow") { print(String(format: "  langsam %.1f ms Bild %d d=%.0f Sterne %d Funken %d", ms, frames, g.player.d, g.party.stars.count, f.parts.count)) } }
             if args.contains("--back") { g.lookBack = true; g.update(1 / 240); f = g.frame(1 / 240); g.lookBack = false }
             R.hudTex = hud.render(g, dev: R.dev, width: w, height: h); R.draw(f, to: t, wait: true) { print(String(format: "d=%.0f GPU %.2f ms %@", s, $0 * 1000, "\(g.player.mode)")) }
             savePNG(t, String(format: "%@/d%d_%05d.png", dir, g.course.index, Int(s)))
         }
         print(String(format: "CPU je Bild %.2f ms, Spitze %.1f ms", cpu / Double(max(frames, 1)), worst))
-        if args.contains("--list") { print("Tore", g.course.gates.map { Int($0) }, "Loren", g.course.carts.map { Int($0.d) }, "Pudding", g.course.jellies.map { Int($0.d) }, "Orte", g.course.sites.map { "\($0.kind)\(Int($0.d))/\(Int($0.side))" }) }
+        if args.contains("--list") { print("Feuerwerk", g.world.batteries.map { "\(Int($0.d))/\(Int($0.side))" }, "Bauwerke", g.world.grand.map { "\(Int($0.d))/\(Int($0.s))/\(Int($0.t))" }, "Gruppen", g.world.groups.count, "Zuschauer", g.world.fans.count, "Teile", g.world.statics.l.map { $0.count }); print("Tore", g.course.gates.map { Int($0) }, "Loren", g.course.carts.map { Int($0.d) }, "Pudding", g.course.jellies.map { Int($0.d) }, "Orte", g.course.sites.map { "\($0.kind)\(Int($0.d))/\(Int($0.side))" }) }
         for (i, v) in (arg("--view") ?? "").split(separator: "/").enumerated() {      // freie Kamera: d:quer:höhe[:blitz], Blick talwärts
             let q = v.split(separator: ":").compactMap { Float($0) }, c = g.course; guard q.count >= 3 else { continue }
             let x = c.center(q[0]) + q[1], tx = c.center(q[0] + 24); g.cam = Camera(eye: V3(x, c.terrain(x, q[0]) + q[2], -q[0]), target: V3(tx, c.terrain(tx, q[0] + 24) + 3.5, -q[0] - 24), up: UP, fov: 0.95)
             if q.count > 3 && g.course.track.theme != .storm { g.course.time = q[3] } else if q.count > 3 { g.player.place(d: q[0], speed: 1); g.strike(); g.bolt.age = 0.03 }
             f = g.frame(0); f.focus = V3(tx, c.terrain(tx, q[0] + 15), -q[0] - 15); f.blur = 0; R.hudTex = nil; R.draw(f, to: t, wait: true); savePNG(t, "\(dir)/view\(g.course.index)_\(i).png")
+        }
+        if args.contains("--grand") {      // Nahaufnahmen: große Bauwerke und Bäume
+            func look(_ eye: V3, _ to: V3, _ n: String) { g.cam = Camera(eye: eye, target: to, up: UP, fov: 0.95); f = g.frame(0); f.focus = to; f.blur = 0; R.hudTex = nil; R.draw(f, to: t, wait: true); savePNG(t, "\(dir)/\(n).png") }
+            for (i, b) in g.world.grand.enumerated() { let p = g.world.at(b.d, b.s, b.t), e = g.world.at(b.d - 22, b.s, b.t - 30); look(V3(e.x, max(e.y, p.y) + 7, e.z), p + UP * 7, "bau\(g.course.index)_\(i)") }
+            for (i, q) in g.course.trees.filter({ let o = g.course.offTrack($0.pos.x, -$0.pos.z); return $0.h > 7 && o > 8 && o < 14 && -$0.pos.z > 200 }).prefix(60).enumerated() where i % 20 == 0 { let s: Float = q.pos.x > g.course.center(-q.pos.z) ? -1 : 1, e = q.pos + V3(s * 9, 0, 9); look(V3(e.x, g.course.terrain(e.x, -e.z) + 3.4, e.z), q.pos + UP * q.h * 0.45, "baum\(g.course.index)_\(i / 20)") }
         }
         if args.contains("--huts") { for (i, c) in g.world.chimneys.prefix(4).enumerated() {
             let sd: Float = c.x > g.course.center(-c.z) ? -1 : 1; f.cam = Camera(eye: c + V3(sd * 15, -4.5, 7), target: c + V3(0, -4.2, 0), up: UP, fov: 0.85); f.focus = c; f.blur = 0; R.hudTex = nil
@@ -287,6 +293,7 @@ final class GameView: MTKView, MTKViewDelegate {
         game.musicName = audio.musicName
         game.onEvent = { [weak self] e in guard let self else { return }; self.audio.event(e); if case .trick = e { self.audio.say(self.game.player.call) }; self.rumble.event(e, self.game) }; game.onBeep = { [weak self] in self?.audio.beep($0) }
     }
+    override func mouseDown(with e: NSEvent) { if game.splash > 0 { _ = game.wake() } }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with e: NSEvent) {
         if e.modifierFlags.contains(.command) { super.keyDown(with: e); return }
@@ -375,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "Lawine"; window.collectionBehavior = .fullScreenPrimary; window.delegate = self; window.isReleasedWhenClosed = false
         view = GameView(frame: window.contentLayoutRect)
         do { try view.setup() } catch { let a = NSAlert(); a.messageText = tr("Grafik konnte nicht gestartet werden", "Could not start graphics"); a.informativeText = "\(error)"; a.runModal(); NSApp.terminate(nil); return }
+        if !args.contains(where: { $0.hasSuffix("test") || $0 == "--menu" }) { view.game.splash = Game.splashTime }
         window.contentView = view; window.center(); window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view); NSApp.activate(ignoringOtherApps: true)
         if args.contains("--keytest") { keyTest() }
     }

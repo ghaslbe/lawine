@@ -91,7 +91,7 @@ extension World {
                 for _ in 0..<5 {
                     let o = p + V3(dice.range(-0.9, 0.9), 0, dice.range(-0.9, 0.9)), l = h * dice.range(0.8, 1.2), tip = o + V3(dice.range(-0.9, 0.9), l, dice.range(-0.9, 0.9)), g = V3(0.20, 0.42, 0.09) * dice.range(0.7, 1.3)
                     statics.limb(o, tip, 0.075, g, 1, caps: false)
-                    for k in 0..<3 { statics.add(.puff, trs(simd_mix(o, tip, V3(repeating: 0.62 + Float(k) * 0.17)), q, V3(0.75, 0.28, 0.75)), g * 0.9) }
+                    for k in 0..<3 { statics.add(.leaf, trs(simd_mix(o, tip, V3(repeating: 0.62 + Float(k) * 0.17)), q, V3(0.85, 0.42, 0.85)), g * 0.9, 9) }
                 }
                 return true
             }
@@ -100,12 +100,12 @@ extension World {
             for k in 0..<4 {
                 let a = Float(k) * 1.57 + dice.range(-0.4, 0.4), r = h * dice.range(0.20, 0.30), e = fork + V3(cos(a) * r, h * dice.range(0.14, 0.34), sin(a) * r)
                 statics.limb(fork, e, 0.07 + h * 0.007, bark, 1, caps: false)
-                let s = h * dice.range(0.19, 0.27); statics.add(.puff, trs(e + UP * s * 0.3, q, V3(s, s * 0.72, s)), pink * dice.range(0.82, 1.08))
+                let s = h * dice.range(0.19, 0.27); statics.add(.leaf, trs(e + UP * s * 0.3, q, V3(s, s * 0.72, s) * 1.15), pink * dice.range(0.82, 1.08), 9)
             }
-            statics.add(.puff, trs(fork + UP * h * 0.38, q, V3(h * 0.28, h * 0.2, h * 0.28)), pink); return true
+            statics.add(.leaf, trs(fork + UP * h * 0.38, q, V3(h * 0.31, h * 0.23, h * 0.31)), pink, 9); return true
         case .candy:
             if dice.next() < 0.5 {        // Tannen aus Zuckerguss
-                statics.add(.tree, trs(p, q, V3(h * 0.88, h, h * 0.88)), [V3(0.30, 0.72, 0.52), V3(0.92, 0.42, 0.60), V3(0.55, 0.45, 0.88)][Int(dice.next() * 2.99)], 2); return true
+                statics.add(.fir, trs(p, q, V3(h * 0.88, h, h * 0.88)), [V3(0.30, 0.72, 0.52), V3(0.92, 0.42, 0.60), V3(0.55, 0.45, 0.88)][Int(dice.next() * 2.99)], 9); return true
             }
             let top = p + UP * h * 0.72, r = h * 0.2, c = Self.sweets[Int(dice.next() * 4.99)], f = Quat(angle: dice.range(-0.5, 0.5), axis: UP)
             statics.limb(p - UP * 0.5, top, 0.13, V3(0.95, 0.93, 0.9), 1, caps: false)

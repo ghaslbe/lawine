@@ -22,6 +22,9 @@ final class Game {
     /// Vorführmodus: startet nach Leerlauf im Titel, jede Eingabe beendet ihn
     private(set) var demoMode = false
     var musicName = "", musicT: Float = 9
+    /// Titelbild beim Start: läuft rückwärts bis 0, jede Eingabe kürzt es ab
+    var splash: Float = 0
+    static let splashTime: Float = 4.5, splashFade: Float = 0.6
     var idle: Float = 0, demoKeys = Controls()
     static let demoDelay: Float = 15
     private var orbit: Float = 0, orbitSide: Float = 1
@@ -43,6 +46,7 @@ final class Game {
     private var ribbon: [[V3]] = [[], []]
     private var rng = RNG(5)
     var slide = Slide(), bolt = Bolt(), nextBolt: Float = 4, whaleN = -1, whaleD: Float = 0, whaleWet: Float = 0
+    var party = Party()
     /// Blick zurück, solange die Taste gehalten wird
     var lookBack = false
     func roll(_ a: Float, _ b: Float) -> Float { rng.range(a, b) }
@@ -95,7 +99,7 @@ final class Game {
             r.pos.x += [-4, 3.6, -7.5][i]; r.pos.y = course.terrain(r.pos.x, r.d); r.prevPos = r.pos
         }
         clock = 0; finishTimes = [:]; ps = []; sparks = []; cave = 0; ribbon = [[], []]; trail = [[], [], [], []]; camInit = false; popupT = 9; bannerT = 9; newRecord = false; acc = 0
-        slide = Slide(); bolt = Bolt(); nextBolt = 4; whaleN = -1; course.time = 0; course.jellyHit = course.jellyHit.map { _ in -99 }
+        party = Party(); slide = Slide(); bolt = Bolt(); nextBolt = 4; whaleN = -1; course.time = 0; course.jellyHit = course.jellyHit.map { _ in -99 }
     }
     func start() { setup(); phase = .countdown; count = 3.2 }
     func toTitle() { setup(); phase = .title }
@@ -103,6 +107,7 @@ final class Game {
     /// true, wenn die Eingabe nur den Vorführmodus beendet hat
     func wake() -> Bool {
         idle = 0
+        if splash > 0 { splash = min(splash, Self.splashFade); return true }
         guard demoMode else { return false }
         demoMode = false; autoplay = false; toTitle(); return true
     }
@@ -117,6 +122,7 @@ final class Game {
         let dt = min(dtIn, 0.05)
         time += dt; popupT += dt; bannerT += dt; phaseT += dt; placeT += dt; moodT += dt; trackT += dt; musicT += dt; letterT += dt
         if phase != lastPhase { if lastPhase != .paused { phaseT = 0 }; lastPhase = phase }
+        if splash > 0 { splash -= dt; idle = 0; if splash > Self.splashFade * 0.6 { phaseT = 0 } }
         if place != lastPlace { lastPlace = place; placeT = 0 }
         if phase == .countdown {
             let o = ceil(count); count -= dt
@@ -130,7 +136,7 @@ final class Game {
         acc += dt
         let h: Float = 1 / 240
         while acc >= h { acc -= h; fixed(h) }
-        effects(dt); camera(dt)
+        effects(dt); celebrate(dt); camera(dt)
     }
 
     private func fixed(_ h: Float) {
@@ -218,8 +224,8 @@ final class Game {
             for _ in 0..<110 { let v = safeNorm(rng.dir(), UP) * rng.range(5, 12); emit(c, v, rng.range(0.7, 1.6), rng.range(0.07, 0.17), col, 4) }
         }
     }
-    private func emit(_ p: V3, _ v: V3, _ l: Float, _ s: Float, _ c: V4, _ g: Float) {
-        if ps.count < 3500 { ps.append(P(p: p, v: v, life: l, max: l, size: s, c: c, grav: g)) }
+    func emit(_ p: V3, _ v: V3, _ l: Float, _ s: Float, _ c: V4, _ g: Float) {
+        if ps.count < 4200 { ps.append(P(p: p, v: v, life: l, max: l, size: s, c: c, grav: g)) }
     }
     /// Funken unter dem Board auf der Schiene
     private func spray(_ r: Rider, _ n: Int) {
@@ -356,7 +362,7 @@ final class Game {
         // Schneefall, umlaufend um die Kamera
         var g = RNG(1)
         let hot = course.track.theme == .lava, th = course.track.theme, gust = course.wind(course.time)
-        f.flash = flash; wonders(&f, dt)
+        f.flash = flash; wonders(&f, dt); drawParty(&f)
         let flakes = th == .blossom ? 330 : th == .candy ? 420 : th == .mine ? 260 : 800, fall: Float = th == .storm ? 9 : th == .avalanche ? 3.2 : th == .blossom ? 0.9 : 1.5
         drift += V2((th == .storm ? 2 + gust * 1.3 : th == .avalanche ? 4 : 0.8) * dt, 0)
         if th == .storm || th == .avalanche || th == .blossom || th == .candy || th == .mine {

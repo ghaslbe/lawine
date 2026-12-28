@@ -108,7 +108,7 @@ final class HUD {
     }
 
     private func paint(_ g: Game) {
-        defer { if g.demoMode { demo(g) } }
+        defer { if g.demoMode { demo(g) }; if g.splash > 0 { splash(g) } }
         switch g.phase {
         case .title: title(g)
         case .finished: race(g); results(g)
@@ -120,6 +120,26 @@ final class HUD {
             race(g); lowerThird(g.course.track.name.uppercased(), "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))", t: g.phaseT + 3.2, until: 4.4)
             if g.clock < 1 { slam(tr("LOS!", "GO!"), W / 2, 450, 190, cyan, t: g.clock + 0.01, from: 2.4, alpha: CGFloat(clamp((1 - g.clock) * 3, 0, 1))) }
         }
+    }
+    private lazy var cover: CGImage? = {
+        let dirs = [Bundle.main.resourceURL, URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("art")]
+        for u in dirs.compactMap({ $0?.appendingPathComponent("titel.jpg") }) { if let s = CGImageSourceCreateWithURL(u as CFURL, nil) { return CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) } }
+        return nil
+    }()
+    /// Titelbild: langsame Kamerafahrt, Schriftzug schlägt ein, dann Überblendung ins Menü
+    private func splash(_ g: Game) {
+        guard let img = cover else { g.splash = 0; return }
+        let t = Game.splashTime - g.splash, a = CGFloat(clamp(g.splash / Game.splashFade, 0, 1))
+        ctx.saveGState(); ctx.setAlpha(a); ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        NSColor.black.setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
+        let iw = CGFloat(img.width), ih = CGFloat(img.height), k = max(W / iw, H / ih) * (1.09 - 0.018 * CGFloat(t)), w = iw * k, h = ih * k
+        ctx.interpolationQuality = .low; ctx.draw(img, in: CGRect(x: (W - w) / 2, y: (H - h) * 0.6, width: w, height: h))
+        NSGradient(starting: NSColor.black.withAlphaComponent(0.55), ending: .clear)!.draw(in: NSRect(x: 0, y: H - 380, width: W, height: 380), angle: -90)
+        slam("LAWINE", W / 2, H - 235, 190, t: t - 0.7, from: 2.2)
+        let r = out((t - 1.15) / 0.4); orange.setFill(); NSRect(x: W / 2 - 340 * r, y: H - 246, width: 680 * r, height: 7).fill()
+        text(tr("14 STRECKEN. EIN BERG, DER NICHT SCHLÄFT.", "14 TRACKS. ONE MOUNTAIN THAT NEVER SLEEPS."), W / 2, H - 298, 28, align: 0.5, alpha: out((t - 1.5) / 0.4))
+        NSColor.black.withAlphaComponent(1 - out(t / 0.5)).setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
+        ctx.endTransparencyLayer(); ctx.restoreGState()
     }
     private func title(_ g: Game) {
         let t = g.phaseT

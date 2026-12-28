@@ -1,6 +1,8 @@
 # LAWINE
 
-**Arcade snowboarding, native on the Mac.** Swift and Metal, no game engine. Terrain, trees, riders and effects are all generated in code. [Deutsch weiter unten](#deutsch)
+**Arcade snowboarding, native on the Mac.** Swift and Metal, no game engine. Terrain, trees, riders and effects are all generated in code; only the title picture is an image file. [Deutsch weiter unten](#deutsch)
+
+![LAWINE](docs/title.jpg)
 
 ![Gameplay](docs/gameplay.webp)
 
@@ -14,6 +16,7 @@
 | ![Avalanche Run](docs/avalanche-run.jpg) | ![Ghost Works](docs/ghost-works.jpg) |
 | ![Frozen Sea](docs/frozen-sea.jpg) | ![Storm Ridge](docs/storm-ridge.jpg) |
 | ![Blossom Valley](docs/blossom-valley.jpg) | ![Sugar Mountain](docs/sugar-mountain.jpg) |
+| ![Mountain hotel](docs/hotel.jpg) | ![Castle](docs/castle.jpg) |
 | ![Rider](docs/rider.jpg) | ![Mountain hut](docs/hut.jpg) |
 
 ## Features
@@ -22,6 +25,8 @@
 - Open slopes: leave the track before a hairpin and drop down to the part below
 - A volcano with lava streams and lava caves, deep powder that keeps your tracks, rivers with waterfalls and bridges, viaducts, a neon city
 - An avalanche that chases you down the slope, a haunted mine with rolling carts, ice floes with a shipwreck and a whale, a thunderstorm with gusts and lightning, a cherry blossom valley where the snow melts, and a candy mountain with bouncy jelly
+- Mountain hotels, castles, a temple palace and glowing skyscrapers, snow-covered firs that sway in the wind, and cheering fans along the track
+- Fireworks beside some of the tracks and at many finish lines
 - Glowing ice caves you can ride through, or over the roof
 - Track map with all four riders
 - Controller support with rumble
@@ -76,6 +81,7 @@ Holding a grab longer, a grab you have not used in this race, and several grabs 
 | `Path` | Bends the world along the track |
 | `Rider` | Physics, tricks, autopilot |
 | `Scene`, `Buildings`, `Landmarks`, `Worlds` | World, props, buildings, lighting moods, themed worlds |
+| `Grand`, `Party` | Large buildings, trees and fans; fireworks and cheering |
 | `Hazards` | Avalanche, lightning, carts, whale, ghosts |
 | `Figure`, `Loft` | Rider meshes and animation |
 | `Renderer`, `Shaders` | Metal rendering |
@@ -96,15 +102,15 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
 Music and sound effects were generated with Stable Audio 3; see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
-The announcer is an AI-generated voice (Qwen3-TTS).
+The announcer is an AI-generated voice (Qwen3-TTS). The title picture was generated with FLUX.3 Klein, whose community license limits commercial use.
 
 Inspired by the arcade snowboarding games of the early 2000s. This is an independent hobby project, not affiliated with any publisher, and contains no assets from other games. Written together with [Claude Code](https://claude.com/claude-code).
 
 ## Deutsch
 
-**Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code.
+**Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code, nur das Titelbild ist eine Bilddatei.
 
-Vierzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, zwölf Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding.
+Vierzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, zwölf Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding. Am Rand stehen Berghotels, Burgen und jubelnde Zuschauer, auf manchen Strecken gibt es Feuerwerk.
 
 Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 

@@ -101,7 +101,7 @@ final class Audio {
         }
         echo.delayTime = 0.27; echo.feedback = 38; echo.wetDryMix = 30; echo.lowPassCutoff = 3200
         engine.attach(speaker); engine.attach(echo); engine.connect(speaker, to: echo, format: shotFormat); engine.connect(echo, to: fx, format: shotFormat)
-        if !shots.isEmpty { pool = (0..<8).map { _ in node() } }
+        if !shots.isEmpty { pool = (0..<14).map { _ in node() } }
         do { try engine.start() } catch { print("Audio nicht verfügbar:", error); return }
         running = true
         for (n, p) in loops { p.volume = 0; p.scheduleBuffer(shots[n]!, at: nil, options: .loops); p.play() }
@@ -131,6 +131,12 @@ final class Audio {
         guard running, let b = shots[n] else { return false }
         let p = pool[poolNext]; poolNext = (poolNext + 1) % pool.count
         p.stop(); p.volume = vol; p.scheduleBuffer(b, at: nil); p.play(); return true
+    }
+    private var lastRocket = Date.distantPast, lastCheer = Date.distantPast
+    /// Zuschauer jubeln und kreischen
+    private func cheer(_ v: Float) {
+        guard Date().timeIntervalSince(lastCheer) > 4 else { return }
+        lastCheer = Date(); crowdLevel = max(crowdLevel, 0.55 * v); _ = shot(["jubel1", "jubel2", "jubel3"].randomElement()!, 0.5 * v)
     }
     private var lastCart: Float = 0
     private var lastScream = Date.distantPast
@@ -171,6 +177,9 @@ final class Audio {
         case .thunder(let m): let v = 1.2 * smooth(260, 20, m) + 0.25; DispatchQueue.main.asyncAfter(deadline: .now() + Double(min(m, 250)) / 340) { [weak self] in _ = self?.shot(m < 80 ? "donner1" : "donner2", v) }
         case .cart: _ = shot("lore", 0.8)
         case .whale: _ = shot("wal", 0.9)
+        case .rocket(let m): if Date().timeIntervalSince(lastRocket) > 0.28 { lastRocket = Date(); _ = shot(Bool.random() ? "rakete1" : "rakete2", 0.4 * smooth(130, 10, m) + 0.05) }
+        case .boom(let m, let crackle): let v = 0.75 * smooth(190, 15, m) + 0.08; _ = shot(crackle ? "knall2" : ["knall1", "knall1", "knall3"].randomElement()!, v, rate: 1)
+        case .fans(let v): cheer(v)
         case .splash: _ = shot("land", 1.3); scream("sturz", 0.7)
         case .bigAir: scream("schrei", 0.6)
         case .burn: scream("sturz", 0.8); _ = shot("boost", 0.9); _ = shot("land", 1)
@@ -182,7 +191,7 @@ final class Audio {
         case .uberReady: if !shot("uber", 0.4) { hit(440, 1760, 0.6, 0.1, 0.24) }
         case .letter: if !shot("uber", 0.65) { hit(440, 1760, 0.6, 0.1, 0.24) }
         case .avalanche: hit(60, 30, 2, 0.6, 0.7); _ = shot("uber", 0.9); crowdLevel = 1
-        case .perfect: hit(660, 1320, 0.35, 0, 0.14); crowdLevel = max(crowdLevel, 0.6)
+        case .perfect: hit(660, 1320, 0.35, 0, 0.14); crowdLevel = max(crowdLevel, 0.6); cheer(0.8)
         case .bigAir: break
         }
     }

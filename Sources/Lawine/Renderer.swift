@@ -12,7 +12,7 @@ struct Camera { var eye = V3(0, 5, 10), target = V3(), up = UP, fov: Float = 1.1
 
 struct Frame {
     var cam = Camera(), focus = V3(), mood = Mood.all[0], time: Float = 0
-    var blur: Float = 0, dim: Float = 0, flash: Float = 0
+    var blur: Float = 0, dim: Float = 0, flash: Float = 0, glow = V3()
     var list = DrawList(), parts: [Part] = [], trails: [Part] = []
 }
 
@@ -148,6 +148,7 @@ final class Renderer {
         u.cam = V4(c.eye, 1); u.sunDir = V4(sun, 0); u.sunCol = V4(m.sunCol, 0); u.ambSky = V4(m.sky, 0); u.ambGround = V4(m.ground, 0)
         u.skyTop = V4(m.top, 0); u.skyHor = V4(m.hor, 0); u.params = V4(f.time, m.night, m.fog, m.aurora)
         if f.flash > 0 { let k = f.flash * 0.6, c = V4(0.75, 0.85, 1.15, 0); u.ambSky += c * (0.9 * k); u.ambGround += c * (0.5 * k); u.skyHor += c * (0.7 * k); u.skyTop += c * (0.45 * k) }      // Blitz
+        let gl = V4(f.glow, 0); u.ambSky += gl * 0.30; u.ambGround += gl * 0.15; u.skyHor += gl * 0.05        // Widerschein des Feuerwerks
         u.camRight = V4(view.columns.0.x, view.columns.1.x, view.columns.2.x, 0); u.camUp = V4(view.columns.0.y, view.columns.1.y, view.columns.2.y, 0)
         u.theme = V4(world.course.track.theme == .lava ? 1 : 0, world.course.track.theme == .powder ? 1 : 0, world.course.track.theme.code, 0)
         if m.night > 0 || u.theme.x > 0 {
@@ -173,12 +174,17 @@ final class Renderer {
             while Float(i) * Self.block < b { if let s = blockBall[i], seen(s) { let x = Float(i) * Self.block; if let l = out.last, l.1 >= x { out[out.count - 1].1 = x + Self.block } else { out.append((x, x + Self.block)) } }; i += 1 }
             return out
         }
-        func statDraw(_ e: MTLRenderCommandEncoder, _ a: Float, _ b: Float) {
+        func statDraw(_ e: MTLRenderCommandEncoder, _ a: Float, _ b: Float, simple: Bool = false) {
             for (i, z) in staticZ.enumerated() where !z.isEmpty {
                 func lb(_ v: Float) -> Int { var l = 0, h = z.count; while l < h { let m = (l + h) / 2; if z[m] < v { l = m + 1 } else { h = m } }; return l }
-                let s = lb(a), n = lb(b) - s; guard n > 0 else { continue }
-                e.setVertexBuffer(statics[i], offset: s * MemoryLayout<Inst>.stride, index: 2)
-                e.drawPrimitives(type: .triangle, vertexStart: ranges[i].0, vertexCount: ranges[i].1, instanceCount: n)
+                func run(_ a: Float, _ b: Float, _ k: Int) {
+                    guard a < b else { return }; let s = lb(a), n = lb(b) - s; guard n > 0 else { return }
+                    e.setVertexBuffer(statics[i], offset: s * MemoryLayout<Inst>.stride, index: 2)
+                    e.drawPrimitives(type: .triangle, vertexStart: ranges[k].0, vertexCount: ranges[k].1, instanceCount: n)
+                }
+                // Bäume: nah mit einzelnen Ästen und Blättern, fern (und im Schatten) die einfache Form
+                let far = i == Prim.fir.rawValue ? Prim.tree.rawValue : i == Prim.leaf.rawValue ? Prim.puff.rawValue : i
+                if far == i { run(a, b, i) } else if simple { run(a, b, far) } else { let R: Float = i == Prim.leaf.rawValue ? 55 : 72, n0 = back ? dc - R : dc - 6, n1 = back ? dc + 6 : dc + R; run(a, min(b, n0), far); run(max(a, n0), min(b, n1), i); run(max(a, n1), b, far) }
             }
         }
         func dynDraw(_ e: MTLRenderCommandEncoder) {
@@ -196,7 +202,7 @@ final class Renderer {
             e.setVertexBytes(&u, length: us, index: 1)
             let fd = -f.focus.z + (back ? -48 : 48); e.setVertexBuffer(bendBuf, offset: 0, index: 3)
             e.setRenderPipelineState(pso["terrainS"]!); terr(e, fd - 130, fd + 130)
-            e.setRenderPipelineState(pso["meshS"]!); e.setVertexBuffer(prim, offset: 0, index: 0); statDraw(e, fd - 130, fd + 130); dynDraw(e); figDraw(e, "figS")
+            e.setRenderPipelineState(pso["meshS"]!); e.setVertexBuffer(prim, offset: 0, index: 0); statDraw(e, fd - 130, fd + 130, simple: true); dynDraw(e); figDraw(e, "figS")
             e.endEncoding()
         }
         do {
@@ -222,9 +228,10 @@ final class Renderer {
         }
         full(half, "bright") { $0.setFragmentTexture(hdr, index: 0) }
         blur.encode(commandBuffer: cb, sourceTexture: half, destinationTexture: bloom)
-        var post = V4(f.blur, aspect, f.dim, hudTex == nil ? 0 : 1)
+        let sp = u.viewProj * V4(c.eye + sun * 1000, 1), vis: Float = sp.w > 0 ? 1 - m.night : 0
+        var post = [V4(f.blur, aspect, f.dim, hudTex == nil ? 0 : 1), V4(sp.x / max(sp.w, 0.001) * 0.5 + 0.5, 0.5 - sp.y / max(sp.w, 0.001) * 0.5, vis, 0)]
         full(target, "post") { e in
-            e.setFragmentBytes(&post, length: 16, index: 0); e.setFragmentTexture(hdr, index: 0); e.setFragmentTexture(bloom, index: 1); e.setFragmentTexture(hudTex ?? bloom, index: 2)
+            e.setFragmentBytes(&post, length: 32, index: 0); e.setFragmentTexture(hdr, index: 0); e.setFragmentTexture(bloom, index: 1); e.setFragmentTexture(hudTex ?? bloom, index: 2)
         }
         if let present { cb.present(present) }
         let s = sem

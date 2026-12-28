@@ -4,7 +4,7 @@ import Foundation
 struct Inst { var m: M4; var c: V4 }
 struct TV { var p: V4; var n: V4; var c = V4(); var e = V4() }
 struct Part { var ps: V4; var c: V4 }
-enum Prim: Int, CaseIterable { case box, sphere, cyl, cone, tree, gem, rock, puff }
+enum Prim: Int, CaseIterable { case box, sphere, cyl, cone, tree, gem, rock, puff, fir, leaf, ball }
 
 /// Materialcode in color.w: 1 matt, 2 verschneit, 3 leuchtend, 4 Eis, 5 Fels, 6 Schneehaube, 7 Lava
 struct DrawList {
@@ -89,6 +89,38 @@ func buildPrims() -> MeshData {
         func p(_ i: Int, _ j: Int) -> V3 { let t = Float(j) / 5 * .pi, n = ring(i % 9, 9) * sin(t) + UP * -cos(t); return n * (j == 0 || j == 5 ? 0.85 : 0.82 + 0.34 * noise(Float(i % 9) * 1.7 + 3, Float(j) * 2.3)) }
         for j in 0..<5 { for i in 0..<9 { let a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), e = p(i, j + 1); let n = { (v: V3) -> V3 in safeNorm(v, UP) }; tri(a, b, c, n(a), n(b), n(c)); tri(a, c, e, n(a), n(c), n(e)) } }
     }
+    // Länge der Normalen = Helligkeit: innen dunkel, an den Spitzen hell
+    func leafy(_ a: V3, _ b: V3, _ c: V3, _ n: V3, _ l: V3) { tri(a, b, c, n * l.x, n * l.y, n * l.z) }
+    part { // Fichte aus einzelnen hängenden Ästen
+        let count = 150
+        for i in 0..<count {        // Äste in einer Spirale, jeder mit eigener Höhe, Länge und Neigung
+            let f = pow((Float(i) + 0.5) / Float(count), 1.25), s = noise(Float(i) * 3.7, 4.2), s2 = noise(Float(i) * 1.9 + 40, 8.1), y = 0.10 + 0.87 * f + (s - 0.5) * 0.035, ang = Float(i) * 2.39996 + (s2 - 0.5) * 0.7
+            let dir = V3(cos(ang), 0, sin(ang)), sd = V3(-dir.z, 0, dir.x), r = (0.235 * pow(1 - f, 0.8) + 0.02) * (0.72 + 0.56 * s2), w = r * 0.27 + 0.007, drop = r * (0.72 - 0.55 * f + 0.3 * (s - 0.5)), roll = (s - 0.5) * 0.9
+            func P(_ u: Float, _ v: Float) -> V3 { let side: V3 = sd * (w * v), rise: Float = y + r * 0.16 * u - drop * u * u - abs(v) * w * 0.55 + v * w * roll; return dir * (r * u) + side + UP * rise }
+            let root = P(0.02, 0), mid = P(0.55, 0), tip = P(1, 0), shade = 0.75 + 0.25 * s
+            for q in [Float(-1), 1] {
+                let l1 = P(0.36, q), nt = P(0.47, q * 0.40), l2 = P(0.68, q * 0.80), n2 = P(0.76, q * 0.28), up = safeNorm(UP * 0.75 + dir * 0.55 + sd * (q * 0.45 + roll), UP)
+                leafy(root, l1, nt, up, V3(0.28, 0.95, 0.62) * shade); leafy(root, nt, mid, up, V3(0.28, 0.62, 0.6) * shade); leafy(mid, nt, l2, up, V3(0.6, 0.62, 1) * shade); leafy(mid, l2, n2, up, V3(0.6, 1, 0.8) * shade); leafy(mid, n2, tip, up, V3(0.6, 0.8, 1) * shade)
+                let dn = safeNorm(dir * 0.6 - UP * 0.7 + sd * q * 0.3, UP), lo = UP * -0.005
+                leafy(root + lo, l1 + lo, tip + lo, dn, V3(0.18, 0.4, 0.45))
+            }
+        }
+        for i in 0..<7 { let a = ring(i, 7) * 0.05 + UP * 0.12, b = ring(i + 1, 7) * 0.05 + UP * 0.12; leafy(a, b, UP * 0.96, safeNorm(a + b, UP), V3(0.15, 0.15, 0.3)) }      // dunkler Kern
+        for i in 0..<5 { let a = ring(i, 5) * 0.014 + UP * 0.93, b = ring(i + 1, 5) * 0.014 + UP * 0.93; leafy(a, b, UP * 1.03, safeNorm(a - UP * 0.93, UP), V3(0.8, 0.8, 1)) }
+    }
+    part { // Laub: viele kleine Blätter um einen dunklen Kern
+        for i in 0..<340 {
+            let y = 1 - 2 * (Float(i) + 0.5) / 340, a = Float(i) * 2.39996, q = sqrt(max(0, 1 - y * y)), n = V3(cos(a) * q, y, sin(a) * q), h = noise(Float(i) * 1.37, 7.7), lump = 0.72 + 0.42 * noise(n.x * 2.2 + 5, n.z * 2.2 + n.y * 1.7 + 9)
+            let c = n * lump, t = safeNorm(simd_cross(n, V3(0.3, 1, 0.2)), V3(1, 0, 0)), b = simd_cross(n, t), g = Float(i) * 1.9, u = t * cos(g) + b * sin(g), v = b * cos(g) - t * sin(g), s = 0.095 + 0.06 * h, l = 0.62 + 0.38 * h, o = n * 0.09 * (h - 0.5), nn = safeNorm(n + u * (h - 0.5) * 1.1, UP)
+            leafy(c - u * s, c + v * s * 0.62 + o, c + u * s, safeNorm(nn + v * 0.35, UP), V3(l * 0.8, l, l)); leafy(c - u * s, c + u * s, c - v * s * 0.62 - o, safeNorm(nn - v * 0.35, UP), V3(l * 0.8, l, l))
+        }
+        func p(_ i: Int, _ j: Int) -> V3 { let t = Float(j) / 4 * .pi, n = ring(i % 8, 8) * sin(t) + UP * -cos(t); return n * 0.78 }
+        for j in 0..<4 { for i in 0..<8 { let a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), e = p(i, j + 1); leafy(a, b, c, safeNorm(a + b + c, UP), V3(repeating: 0.42)); leafy(a, c, e, safeNorm(a + c + e, UP), V3(repeating: 0.42)) } }
+    }
+    part { // kleine Kugel für Lämpchen, Köpfe, Gelenke
+        func p(_ i: Int, _ j: Int) -> V3 { let t = Float(j) / 5 * .pi; return ring(i, 8) * sin(t) + UP * -cos(t) }
+        for j in 0..<5 { for i in 0..<8 { let a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), e = p(i, j + 1); if j > 0 { tri(a, b, c, a, b, c) }; if j < 4 { tri(a, c, e, a, c, e) } } }
+    }
     return m
 }
 
@@ -134,6 +166,8 @@ final class World {
     var lamps: [V3] = [], chimneys: [V3] = [], fires: [V3] = []
     /// Rotoren der Windräder und Leuchtfeuer, werden je Bild bewegt
     var rotors: [(p: V3, r: Float, a: Float)] = [], beacons: [V3] = []
+    /// Feuerwerk, Zuschauer und große Bauwerke
+    var batteries: [Battery] = [], fans: [V3] = [], groups: [Float] = [], grand: [(d: Float, s: Float, t: Float)] = []
     private var hot: Bool { course.track.theme == .lava }
     var mv: [TV] = [], mi: [UInt32] = []
     private var g = RNG(77)
@@ -142,7 +176,9 @@ final class World {
 
     init(_ c: Course) {
         course = c
-        terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers(); wonders()
+        planGrand(); terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers(); wonders(); buildGrand(); festival()
+        func small(_ i: Inst) -> Bool { let a = simd_length_squared(i.m.columns.0), b = simd_length_squared(i.m.columns.1); return max(a, b) < 0.16 && i.c.w < 3.5 || i.c.w > 9.5 && a < 0.16 }
+        statics.l[Prim.ball.rawValue] = statics.l[Prim.sphere.rawValue].filter(small); statics.l[Prim.sphere.rawValue].removeAll(where: small)
         for i in statics.l.indices { statics.l[i].sort { $0.m.columns.3.z > $1.m.columns.3.z } }
     }
 
@@ -318,27 +354,27 @@ final class World {
     }
     static let coats: [V3] = [V3(0.8, 0.08, 0.1), V3(0.06, 0.3, 0.72), V3(0.95, 0.65, 0.05), V3(0.05, 0.55, 0.5), V3(0.75, 0.2, 0.5), V3(0.15, 0.5, 0.15), V3(0.9, 0.4, 0.08)]
 
-    private func person(_ p: V3, face: Float) {
+    func person(_ p: V3, face: Float) {
         let coat = Self.coats[Int(g.next() * 6.99)], hat = Self.coats[Int(g.next() * 6.99)], h = g.range(0.9, 1.08)
-        let r = V3(cos(face), 0, sin(face)) * 0.12
+        let r = V3(cos(face), 0, sin(face)) * 0.12, hop: Float = 1.05 + 0.4 * dice.next(); fans.append(p)        // Nachkommateil: Hüpfen im eigenen Takt
         let hip = p + UP * 0.82 * h, ch = p + UP * 1.32 * h
         for s in [Float(-1), 1] {
-            statics.limb(p + r * s, hip + r * s, 0.095, V3(0.07, 0.08, 0.13))
+            statics.limb(p + r * s, hip + r * s, 0.095, V3(0.07, 0.08, 0.13), hop)
             let up = g.next() < 0.45
-            statics.limb(ch + r * s * 1.9, ch + r * s * (up ? 3.4 : 2.6) + UP * (up ? 0.52 : -0.48), 0.07, coat)
+            statics.limb(ch + r * s * 1.9, ch + r * s * (up ? 3.4 : 2.6) + UP * (up ? 0.52 : -0.48), 0.07, coat, hop)
         }
         let look = V3(sin(face), 0, -cos(face)), scarf = Self.coats[Int(g.next() * 6.99)], no = Quat(angle: 0, axis: UP)
-        for sd in [Float(-1), 1] { statics.add(.box, trs(p + r * sd + UP * 0.07 + look * 0.05, Quat(angle: -face, axis: UP), V3(0.16, 0.16, 0.32)), V3(0.05, 0.05, 0.06)) }
-        statics.add(.sphere, trs(p + UP * 1.47 * h, no, V3(0.15, 0.075, 0.15)), scarf)
-        statics.add(.sphere, trs(p + UP * 1.90 * h, no, V3(repeating: 0.05)), V3(0.92, 0.92, 0.94))
-        statics.add(.box, trs(p + UP * 1.69 * h + look * 0.115, Quat(angle: -face, axis: UP), V3(0.2, 0.075, 0.06)), V3(0.03, 0.03, 0.05), 4)
+        for sd in [Float(-1), 1] { statics.add(.box, trs(p + r * sd + UP * 0.07 + look * 0.05, Quat(angle: -face, axis: UP), V3(0.16, 0.16, 0.32)), V3(0.05, 0.05, 0.06), hop) }
+        statics.add(.sphere, trs(p + UP * 1.47 * h, no, V3(0.15, 0.075, 0.15)), scarf, hop)
+        statics.add(.sphere, trs(p + UP * 1.90 * h, no, V3(repeating: 0.05)), V3(0.92, 0.92, 0.94), hop)
+        statics.add(.box, trs(p + UP * 1.69 * h + look * 0.115, Quat(angle: -face, axis: UP), V3(0.2, 0.075, 0.06)), V3(0.03, 0.03, 0.05), hop + 3)
         if g.next() < 0.22 {      // Board oder Ski steckt im Schnee
             let q = p + r * 5.5, tilt = Quat(angle: g.range(-0.12, 0.12), axis: V3(0, 0, 1))
             statics.add(.box, trs(q + UP * 0.72, tilt * Quat(angle: -face, axis: UP), V3(0.27, 1.5, 0.03)), scarf); statics.add(.box, trs(q + UP * 0.85, tilt * Quat(angle: -face, axis: UP), V3(0.29, 0.22, 0.035)), hat)
         }
-        statics.limb(hip, ch, 0.2, coat)
-        statics.add(.sphere, trs(p + UP * 1.66 * h, Quat(angle: 0, axis: UP), V3(repeating: 0.135)), V3(0.85, 0.6, 0.47))
-        statics.add(.sphere, trs(p + UP * 1.74 * h, Quat(angle: 0, axis: UP), V3(0.15, 0.12, 0.15)), hat)
+        statics.limb(hip, ch, 0.2, coat, hop)
+        statics.add(.sphere, trs(p + UP * 1.66 * h, Quat(angle: 0, axis: UP), V3(repeating: 0.135)), V3(0.85, 0.6, 0.47), hop)
+        statics.add(.sphere, trs(p + UP * 1.74 * h, Quat(angle: 0, axis: UP), V3(0.15, 0.12, 0.15)), hat, hop)
     }
     /// Berghütte mit Blockwänden, Schneedach, Fensterläden, Balkon und Kram vor der Tür
     func hut(_ d: Float, _ side: Float, _ t: Float, _ s: V3) {
@@ -591,8 +627,7 @@ final class World {
     private func props() {
         for t in course.trees {
             if themedTree(t) { continue }
-            let green = (hot ? V3(0.055, 0.042, 0.04) : V3(0.035, 0.085, 0.06)) * g.range(0.8, 1.3)
-            statics.add(.tree, trs(t.pos, Quat(angle: g.range(0, 6.28), axis: UP), V3(t.h * 0.88, t.h, t.h * 0.88) * (hot ? V3(0.6, 1, 0.6) : V3(1, 1, 1))), green, hot ? 1 : 2)
+            let tint = g.range(0.8, 1.3); _ = g.next(); tree(t, tint: tint, hot: hot)
         }
         for (n, r) in course.rails.enumerated() {
             let pipe = r.r > 0.2, down = UP * (r.r * 0.9), steel = hot ? V3(0.16, 0.13, 0.125) : [V3(0.42, 0.46, 0.52), V3(0.62, 0.20, 0.05), V3(0.07, 0.28, 0.62)][n % 3]

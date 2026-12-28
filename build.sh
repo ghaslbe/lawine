@@ -6,6 +6,7 @@ swift build -c release
 A=Lawine.app; rm -rf $A; mkdir -p $A/Contents/MacOS $A/Contents/Resources/audio
 [[ -d audio/voice ]] && cp -R audio/voice $A/Contents/Resources/audio/
 cp audio/*.wav audio/*.m4a $A/Contents/Resources/audio/
+cp art/titel.jpg $A/Contents/Resources/
 cp .build/release/Lawine $A/Contents/MacOS/
 cat > $A/Contents/Info.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -14,7 +15,7 @@ cat > $A/Contents/Info.plist <<'P'
 <key>CFBundleExecutable</key><string>Lawine</string><key>CFBundleIdentifier</key><string>local.lawine.game</string>
 <key>CFBundleDevelopmentRegion</key><string>de</string><key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>
 <key>CFBundleName</key><string>Lawine</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5</string><key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>CFBundleShortVersionString</key><string>0.6</string><key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/><key>LSApplicationCategoryType</key><string>public.app-category.sports-games</string>
 </dict></plist>
 P
