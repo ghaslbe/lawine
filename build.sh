@@ -15,7 +15,7 @@ cat > $A/Contents/Info.plist <<'P'
 <key>CFBundleExecutable</key><string>Lawine</string><key>CFBundleIdentifier</key><string>local.lawine.game</string>
 <key>CFBundleDevelopmentRegion</key><string>de</string><key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>
 <key>CFBundleName</key><string>Lawine</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7</string><key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>CFBundleShortVersionString</key><string>0.8</string><key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/><key>LSApplicationCategoryType</key><string>public.app-category.sports-games</string>
 </dict></plist>
 P

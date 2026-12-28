@@ -8,6 +8,7 @@
 
 | | |
 |---|---|
+| ![Giant Grove](docs/giant-grove.jpg) | ![Banked walls in Giant Grove](docs/giant-grove-wall.jpg) |
 | ![Boundless](docs/boundless.jpg) | ![Pine Rush](docs/pine-rush.jpg) |
 | ![Menu](docs/menu.jpg) | ![Fire Gorge](docs/fire-gorge.jpg) |
 | ![Neon Park](docs/neon-park.jpg) | ![Lava cave](docs/lava-cave.jpg) |
@@ -21,7 +22,8 @@
 
 ## Features
 
-- Fourteen tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
+- Fifteen tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
+- Giant Grove: a flowing landscape of banked snow pipes, some side by side, with lips shaped from snow, fallen logs to slide, huge trees and rock canyons
 - Rails to ride onto or jump on; from the side they deflect you like a guardrail, or you crash if you hit them fast and square on
 - Animated arrow walls along the edge that show the way and can be slid; ride off the piste between them, all the way to the edge of the world, which steers you onward
 - Open slopes: leave the track before a hairpin and drop down to the part below
@@ -33,7 +35,7 @@
 - Track map with all four riders
 - Controller support with rumble
 - An announcer calls out your tricks when you land them, riders cheer and scream, eleven songs
-- Twelve lighting moods, from alpine morning to polar night with northern lights
+- Thirteen lighting moods, from alpine morning to polar night with northern lights
 - Spins, flips, grabs, grinds, combos and uber tricks. Six uber tricks spell L-A-W-I-N-E and unlock endless boost
 - Three AI opponents
 - Demo mode after 15 seconds without input, including the keys being pressed
@@ -82,7 +84,7 @@ Holding a grab longer, a grab you have not used in this race, and several grabs 
 | `Course` | Tracks and terrain |
 | `Path` | Bends the world along the track |
 | `Rider` | Physics, tricks, autopilot |
-| `Scene`, `Buildings`, `Landmarks`, `Worlds` | World, props, buildings, lighting moods, themed worlds |
+| `Scene`, `Buildings`, `Landmarks`, `Worlds`, `Flow` | World, props, buildings, lighting moods, themed worlds |
 | `Grand`, `Party` | Large buildings, trees and fans; fireworks and cheering |
 | `Hazards` | Avalanche, lightning, carts, whale, ghosts |
 | `Figure`, `Loft` | Rider meshes and animation |
@@ -91,7 +93,7 @@ Holding a grab longer, a grab you have not used in this race, and several grabs 
 
 Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
-- `--selftest --track 0-13`: the autopilot rides a full race
+- `--selftest --track 0-14`: the autopilot rides a full race
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
 - `--cavetest`: rides through and over every ice cave
 - `--railtest`: every rail and arrow wall can be ridden and jumped on, never mounted or crossed from the side
@@ -102,7 +104,7 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 - `--grabtest`: grab keys, controller mapping and points
 - `--grabsheet <folder>`: renders every grab
 - `--icetest`: speed gained on each ice patch
-- `--shots <folder> --track 0-13 --mood 0-11 --at 5,12`: renders images
+- `--shots <folder> --track 0-14 --mood 0-12 --at 5,12`: renders images
 
 Music and sound effects were generated with Stable Audio 3; see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
@@ -114,9 +116,11 @@ Inspired by the arcade snowboarding games of the early 2000s. This is an indepen
 
 **Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code, nur das Titelbild ist eine Bilddatei.
 
-Vierzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, zwölf Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding. Am Rand stehen Berghotels, Burgen und jubelnde Zuschauer, auf manchen Strecken gibt es Feuerwerk.
+Fünfzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, dreizehn Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding. Am Rand stehen Berghotels, Burgen und jubelnde Zuschauer, auf manchen Strecken gibt es Feuerwerk.
 
 Auf Rails kommst du gerade über den Anfang oder mit einem Sprung; von der Seite lenken sie dich ab, schnell und quer dagegen stürzt du. Leuchtende Pfeilwände am Rand zeigen den Weg, und auch auf ihnen kannst du sliden. Dazwischen geht es neben die Piste, bis zum Rand der Welt, der dich wieder in Fahrtrichtung lenkt.
+
+Neu im „Riesenwald“: eine geschwungene Landschaft aus Halfpipes, teils zwei nebeneinander, mit Schanzen aus Schnee, Baumstämmen zum Sliden, Riesenbäumen und Felsschluchten.
 
 Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 

@@ -154,6 +154,8 @@ struct Mood {
              top: V3(0.10, 0.27, 0.62), hor: V3(0.95, 0.70, 0.76), fog: 0.0012),
         Mood(de: "Zuckerwatte", en: "Cotton Candy", sun: V3(0.55, 0.5, -0.45), sunCol: V3(1.22, 0.96, 0.82), sky: V3(0.30, 0.25, 0.44), ground: V3(0.32, 0.20, 0.28),
              top: V3(0.30, 0.34, 0.82), hor: V3(1.0, 0.60, 0.80), fog: 0.0012),
+        Mood(de: "Klarer Wintertag", en: "Crisp Winter Day", sun: V3(0.60, 0.40, -0.55), sunCol: V3(1.42, 1.14, 0.80), sky: V3(0.13, 0.20, 0.52), ground: V3(0.12, 0.14, 0.30),
+             top: V3(0.020, 0.055, 0.46), hor: V3(0.42, 0.50, 0.96), fog: 0.0012),
     ]
 }
 
@@ -167,7 +169,7 @@ final class World {
     /// Rotoren der Windräder und Leuchtfeuer, werden je Bild bewegt
     var rotors: [(p: V3, r: Float, a: Float)] = [], beacons: [V3] = []
     /// Feuerwerk, Zuschauer und große Bauwerke
-    var batteries: [Battery] = [], fans: [V3] = [], groups: [Float] = [], grand: [(d: Float, s: Float, t: Float)] = []
+    var batteries: [Battery] = [], fans: [V3] = [], groups: [Float] = [], grand: [(d: Float, s: Float, t: Float)] = [], boards: [V3] = []
     private var hot: Bool { course.track.theme == .lava }
     var mv: [TV] = [], mi: [UInt32] = []
     private var g = RNG(77)
@@ -194,6 +196,10 @@ final class World {
                 let d = d0 + Float(r) * step, cx = c.center(d)
                 for i in 0..<nc {
                     let x = clamp(cx + us[i], -c.path.lim(d, -1) - 0.8, c.path.lim(d, 1) + 0.8), over = abs(cx + us[i] - x) > 2.5, h = c.terrain(x, d) - (over ? 16 : 0)      // Schürze: schließt Nähte zum Nachbarhang
+                    if c.flow {
+                        let q = c.flowPaint(x, d)
+                        b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: q.c, e: V4(c.iceAt(x, d), 0, q.coord, 0)); continue
+                    }
                     b.v[r * nc + i] = TV(p: V4(x, h, -d, us[i]), n: V4(c.normal(x, d, kicker: -1), c.offTrack(x, d)), c: self.tint(c, x, d), e: V4(c.iceAt(x, d), self.caveDepth(x, d), c.brooks.isEmpty ? c.lavaAt(x, d) : c.wetAt(x, d), -c.gorge(x, d)))
                 }
             }
@@ -212,7 +218,7 @@ final class World {
     private func tint(_ c: Course, _ x: Float, _ d: Float) -> V4 { let m = c.melt(x, d); return m > 0 ? V4(0, m, 0, m) : premul(c.paint(x, d)) }
 
     private func kickers() {
-        for k in course.kickers {
+        for k in course.kickers where !k.soft {
             let s = ti.count, nu = 14, nd = 18
             func vert(_ x: Float, _ y: Float, _ d: Float, _ n: V3, _ u: Float) -> UInt32 {
                 tv.append(TV(p: V4(x, y, -d, u), n: V4(n, abs(u) - k.halfW + 0.45), c: premul(course.paint(x, min(d, k.d - 1.2))))); return UInt32(tv.count - 1)
@@ -625,7 +631,8 @@ final class World {
             if themedTree(t) { continue }
             let tint = g.range(0.8, 1.3); _ = g.next(); tree(t, tint: tint, hot: hot)
         }
-        for (n, r) in course.rails.enumerated() where !r.wall {
+        logs(); drawBoards()
+        for (n, r) in course.rails.enumerated() where !r.wall && !r.log {
             let pipe = r.r > 0.2, down = UP * (r.r * 0.9), steel = hot ? V3(0.16, 0.13, 0.125) : [V3(0.42, 0.46, 0.52), V3(0.62, 0.20, 0.05), V3(0.07, 0.28, 0.62)][n % 3]
             let ring = hot ? V3(1.8, 0.5, 0.05) : Self.neon[(n + course.index) % 3]
             for i in 0..<r.pts.count - 1 {
@@ -666,9 +673,10 @@ final class World {
         stall(30, -1, 7.5, V3(0.75, 0.08, 0.08)); stall(56, 1, 6.5, V3(0.05, 0.3, 0.65)); stall(82, -1, 7, V3(0.06, 0.42, 0.2)); stall(L - 14, -1, 7, V3(0.75, 0.08, 0.08)); stall(L + 6, 1, 7, V3(0.95, 0.5, 0.05))
         flags(14, 100); flags(L - 70, L + 60)
         crowd(12, 95, 90); crowd(L - 60, L + 80, 130)
-        for k in course.kickers where k.h > 4.5 && !k.alt { if !course.nearRiver(k.d, 40) { crowd(k.d - 8, k.d + 14, 20) } }
+        for k in course.kickers where k.h > 4.5 && !k.alt && !k.soft { if !course.nearRiver(k.d, 40) { crowd(k.d - 8, k.d + 14, 20) } }
         var d: Float = 20, i = 0
         while d < course.maxD - 60 {
+            if course.flow && course.alive(d) > 0 { d += 32; i += 1; continue }      // hier führen Wände und Farbe
             for s in [Float(-1), 1] where !course.nearRiver(d, 13) && course.strait(d, 10) == nil {
                 let p = at(d, s, 0.4), c = s < 0 ? V3(0.85, 0.07, 0.08) : V3(0.05, 0.22, 0.8)
                 statics.limb(p, p + UP * 1.9, 0.05, c)
@@ -683,7 +691,7 @@ final class World {
             }
             d += 32; i += 1
         }
-        for p in course.track.drops { for s in [Float(-1), 1] { for _ in 0..<(course.index == 2 ? 4 : 2) {
+        for p in course.track.drops where !course.flow { for s in [Float(-1), 1] { for _ in 0..<(course.index == 2 ? 4 : 2) {
             let q = at(p + g.range(-6, 12), s, g.range(2.5, 6))
             for _ in 0..<6 {
                 let w = g.range(0.4, 0.95), a = g.range(0, 6.28), t = g.range(0.1, 0.65)

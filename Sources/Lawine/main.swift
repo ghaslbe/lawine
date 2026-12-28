@@ -24,8 +24,8 @@ if args.contains("--solidtest") {
     var bad = 0
     for ti in Track.all.indices {
         let c = Course(ti); var cuts = 0, through = 0, runs = 0
-        for r in c.rails { for k in c.kickers where r.pts.contains(where: { -$0.z > k.d - k.len && -$0.z < k.d && abs($0.x - c.kickerX(k, -$0.z)) < k.halfW + 0.3 }) { cuts += 1; print("  \(Track.all[ti].name): Schiene \(Int(r.d0))-\(Int(r.d1)) schneidet Schanze \(Int(k.d))") } }
-        for k in c.kickers { for off in stride(from: Float(-9), through: 9, by: 1.5) { for ang in [Float(-0.5), -0.25, 0, 0.25, 0.5] {
+        for r in c.rails { for k in c.kickers where !k.soft && r.pts.contains(where: { -$0.z > k.d - k.len && -$0.z < k.d && abs($0.x - c.kickerX(k, -$0.z)) < k.halfW + 0.3 }) { cuts += 1; print("  \(Track.all[ti].name): Schiene \(Int(r.d0))-\(Int(r.d1)) schneidet Schanze \(Int(k.d))") } }
+        for k in c.kickers where !k.soft { for off in stride(from: Float(-9), through: 9, by: 1.5) { for ang in [Float(-0.5), -0.25, 0, 0.25, 0.5] {
             let r = Rider(course: c), d0 = k.d - k.len - 14; r.place(d: d0, speed: 28)
             r.pos.x = c.kickerX(k, k.d) + off - ang * 20; r.pos.y = c.ground(r.pos.x, d0, 1e9).h; r.prevPos = r.pos; r.heading += ang; r.vel = yawDir(r.heading) * 28 + UP * r.vel.y; runs += 1
             var hit = false
@@ -103,6 +103,11 @@ if args.contains("--edgetest") {
         print("\(c.track.name): \(runs) Fahrten, \(reset)-mal versetzt, \(slow)-mal hängen geblieben, zusammen \(Int(along)) s am Rand"); bad += reset + slow
     }
     exit(bad == 0 ? 0 : 1)
+}
+if let q = arg("--start").flatMap({ Float($0) }) {      // Anfang einer Stange ansehen
+    let c = Course(Int(arg("--track") ?? "0")!)
+    for r in c.rails where abs(r.d0 - q) < 2 { print(r.wall ? "Wand" : r.log ? "Stamm" : "Schiene", r.d0, r.d1); for i in -6...4 { let e = r.d0 + Float(i) * 2, x = r.pts[0].x; print(e, "quer", x - c.center(e), "Boden", c.terrain(x, e) - c.terrain(x, r.d0), "seitlich", c.terrain(x + 1, e) - c.terrain(x - 1, e), "Gefälle", c.base(e) - c.base(r.d0)) }; for p in r.pts.prefix(4) { print("  Punkt", -p.z, p.y - c.terrain(r.pts[0].x, r.d0), p.x - r.pts[0].x) } }
+    exit(0)
 }
 // Kurventest: genug Abstand zwischen den Streckenteilen, Umrechnung hin und zurück, Querfeldein-Sprünge
 if args.contains("--fps") { setvbuf(stdout, nil, _IOLBF, 0) }
@@ -201,7 +206,7 @@ if args.contains("--cavetest") {
                 if ok && (off2 || r.d >= k.b - 2) { roof += 1 } else { print("  Dach \(Int(k.a)) off \(off): d=\(r.d) y-Dach=\(r.pos.y - c.roofY(r.pos.x, r.d)) \(r.mode) v=\(r.speed) quer=\(r.pos.x - c.center(r.d)) t=\(Float(t) / 240)") }
             }
         }
-        print("\(Track.all[ti].name): Höhlen \(c.caves.map { "\(Int($0.a))-\(Int($0.b))" }), \(c.kickers.count) Schanzen, innen \(inside) + Dach \(roof) von \(n) sauber, davon \(slid) seitlich vom Dach"); bad += n - inside - roof; if slid * 2 > c.caves.count * 3 { bad += 1 }; if c.caves.isEmpty { bad += 1 }
+        print("\(Track.all[ti].name): Höhlen \(c.caves.map { "\(Int($0.a))-\(Int($0.b))" }), \(c.kickers.count) Schanzen, innen \(inside) + Dach \(roof) von \(n) sauber, davon \(slid) seitlich vom Dach"); bad += n - inside - roof; if slid * 2 > c.caves.count * 3 { bad += 1 }; if c.caves.isEmpty && c.track.caveN > 0 { bad += 1 }
     }
     exit(bad == 0 ? 0 : 1)
 }

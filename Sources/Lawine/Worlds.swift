@@ -117,6 +117,7 @@ extension World {
             statics.limb(p - UP * 0.4, bend, 0.16 + h * 0.012, bark, 2, caps: false); statics.limb(bend, top, 0.12, bark, 2)
             for k in 0..<5 { let o = simd_mix(p, k < 2 ? bend : top, V3(repeating: 0.55 + 0.1 * Float(k))), a = dice.range(0, 6.28), l = h * dice.range(0.14, 0.28), e = o + V3(cos(a) * l, l * 0.6, sin(a) * l); statics.limb(o, e, 0.06, bark, 1, caps: false); statics.limb(e, e + V3(cos(a + 0.9) * l * 0.5, l * 0.3, sin(a + 0.9) * l * 0.5), 0.035, bark, 1, caps: false) }
             return true
+        case .flow: if h > 24 { giant(t); return true }; return false
         default: return false
         }
     }
@@ -297,5 +298,5 @@ extension World {
 
 extension Theme {
     /// Kennzahl für den Shader
-    var code: Float { switch self { case .avalanche: return 1; case .mine: return 2; case .sea: return 3; case .storm: return 4; case .blossom: return 5; case .candy: return 6; default: return 0 } }
+    var code: Float { switch self { case .avalanche: return 1; case .mine: return 2; case .sea: return 3; case .storm: return 4; case .blossom: return 5; case .candy: return 6; case .flow: return 7; default: return 0 } }
 }

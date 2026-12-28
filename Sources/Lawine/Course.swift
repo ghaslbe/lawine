@@ -1,11 +1,13 @@
 import simd
 import Foundation
 
-struct Kicker { var d: Float; var u: Float; var halfW: Float; var len: Float; var h: Float; var alt = false }
+struct Kicker { var d: Float; var u: Float; var halfW: Float; var len: Float; var h: Float; var alt = false
+    /// soft: Buckel im Gelände statt gebauter Schanze
+    var soft = false }
 /// r = Rohrdicke; pts liegt auf der Oberkante
 /// wall: Pfeilwand am Pistenrand, auf deren Oberkante man genauso slidet; bend = 1 in engen Kehren
-struct Rail { var pts: [V3]; var d0: Float; var d1: Float; var r: Float = 0.1; var wall = false; var bend: Float = 0 }
-enum Theme { case alpine, city, glacier, ridge, lava, valley, powder, avalanche, mine, sea, storm, blossom, candy }
+struct Rail { var pts: [V3]; var d0: Float; var d1: Float; var r: Float = 0.1; var wall = false; var bend: Float = 0; var log = false }
+enum Theme { case alpine, city, glacier, ridge, lava, valley, powder, avalanche, mine, sea, storm, blossom, candy, flow }
 /// Fluss in einer Schlucht quer zur Piste; auf der Seite side stürzt der Wasserfall herab
 struct River { var d: Float; var side: Float }
 /// Doppel-S: die Piste schwingt weit aus, eine gerade Linie schneidet mitten hindurch
@@ -29,7 +31,7 @@ struct Track {
     var theme = Theme.alpine, esses: [Ess] = [], caveN = 1, caveLen: Float = 140, viaducts: [Float] = [], rivers: [River] = []
     /// open: 0 = Rinne, 1 = freier Hang; hairpins: Anteil der 180°-Kehren; gapT: Gerade zwischen den Kurven
     var open: Float = 0.45, hairpins: Float = 0.35, gapT: ClosedRange<Float> = 110...210
-    var straits: [Strait] = [], song: String? = nil
+    var straits: [Strait] = [], song: String? = nil, twins: [Span] = [], canyons: [Span] = []
     static let all: [Track] = [
         Track(de: ("Tannenrausch", "Der Klassiker: von allem etwas"), en: ("Pine Rush", "The classic: a bit of everything"), level: 1, mood: 0, seed: 1, length: 3400, slope: 0.29, wave: 0.05, ampA: 36, lenA: 175, ampB: 17, lenB: 74, halfWidth: 15,
               shortcuts: [(720, 1070, 1), (1760, 2120, -1), (2640, 2960, 1)], drops: [430, 1240, 1620, 2300, 3080]),
@@ -60,6 +62,9 @@ struct Track {
               shortcuts: [], drops: [1500], gap: 115...165, big: 0.3, rails: 0.35, forest: 0.7, paint: 0, theme: .blossom, rivers: [River(d: 2480, side: 1)], open: 0.7, hairpins: 0.45, song: "musik10"),
         Track(de: ("Zuckerberg", "Wackelpudding, Zuckerstangen, Schokofluss"), en: ("Sugar Mountain", "Bouncy jelly, candy canes, a chocolate river"), level: 2, mood: 11, seed: 190, length: 3500, slope: 0.29, wave: 0.05, ampA: 32, lenA: 210, ampB: 12, lenB: 90, halfWidth: 19,
               shortcuts: [], drops: [900], gap: 110...150, big: 0.3, rails: 0.7, forest: 0.7, paint: 0.8, theme: .candy, rivers: [River(d: 1650, side: -1)], open: 0.65, hairpins: 0.45, song: "musik11"),
+        Track(de: ("Riesenwald", "Halfpipe an Halfpipe, Schneebuckel, Stämme zum Sliden"), en: ("Giant Grove", "Pipe after pipe, snow lips, logs to slide"), level: 2, mood: 12, seed: 211, length: 4300, slope: 0.31, wave: 0.05, ampA: 46, lenA: 105, ampB: 13, lenB: 54, halfWidth: 20,
+              shortcuts: [], drops: [2360], gap: 84...118, rails: 0.3, forest: 0.45, paint: 1, theme: .flow, caveN: 0, open: 0.45, hairpins: 0.3, gapT: 130...230,
+              twins: [Span(a: 420, b: 640), Span(a: 1780, b: 2020), Span(a: 3080, b: 3310)], canyons: [Span(a: 1180, b: 1310), Span(a: 2640, b: 2780)]),
     ]
 }
 
@@ -73,6 +78,7 @@ final class Course {
     private var baseY: [Float] = []
     private var baseS: [Float] = []
     private(set) var kickers: [Kicker] = []
+    private(set) var flowWalls: [V3] = [V3(), V3()], moundBins: [[Int]] = []
     private(set) var rails: [Rail] = []
     private(set) var trees: [Tree] = []
     private(set) var ice: [Ice] = []
@@ -98,7 +104,7 @@ final class Course {
             baseY.append(y); baseS.append(-s)
             y -= 0.5 * (s + slope(Float(i + 1)))
         }
-        layout(); buildFeatures(); placeCaves(); morePipes(); placeToys()
+        layout(); if flow { flowWalls = flowTable() }; buildFeatures(); placeCaves(); morePipes(); placeToys()
         placeIce(); placeLava(); placeSites(); placeRocks(); plantTrees(); placeWalls()
     }
 
@@ -108,6 +114,7 @@ final class Course {
         for s in track.shortcuts { ends.append((s.a - 30, s.b + 30)) }
         for e in track.esses { ends.append((e.a - 30, e.b + 40)) }
         for d in track.drops { ends.append((d - 25, d + 90)) }
+        for s in track.twins + track.canyons { ends.append((s.a - 20, s.b + 20)) }
         for r in track.rivers { ends.append((r.d - 80, r.d + 70)) }
         for s in track.straits { ends.append((s.a - 75, s.b + 40)) }
         for i in 0..<track.caveN {        // Platz für Höhlen freihalten
@@ -137,6 +144,7 @@ final class Course {
     }
     func slope(_ d: Float) -> Float {
         var s: Float = track.slope + track.wave * sin(d / 110) + 0.03 * sin(d / 47 + 2)
+        if flow { s += 0.13 * sin(d / 23 + 1) * alive(d) }
         s = lerp(0.42, s, smooth(20, 110, d))
         for p in track.drops {
             s = lerp(s, 0.02, smooth(p - 14, p - 4, d) * (1 - smooth(p + 9, p + 13, d)))
@@ -174,6 +182,7 @@ final class Course {
     }
     func halfW(_ d: Float) -> Float {
         let w = track.halfWidth + 3 * sin(d / 90) + 14 * smooth(length - 30, length + 80, d)
+        if flow { return w + 11 * twin(d) - 5 * canyon(d) }
         guard let e = ess(d) else { return w }
         let k = e.amp * window(e, d) * 2 * .pi / e.period * cos(2 * .pi * (d - e.a) / e.period)
         return w * sqrt(1 + k * k)      // schräg zur Falllinie: quer gemessen breiter
@@ -204,7 +213,7 @@ final class Course {
         let k = center(d + 14) + center(d - 14) - 2 * center(d) + path.kappa(d) * 196
         return abs(k) < 0.8 ? 0 : (k > 0 ? -1 : 1)
     }
-    static let fenceT: Float = 1.3
+    var fenceT: Float { flow ? 6 : 1.3 }
     /// Einzelne Pfeilwände zeigen, wo es weitergeht: in Kurven dicht hintereinander an der Außenseite,
     /// auf Geraden ab und zu eine. Dazwischen bleibt offen, man kann neben die Piste und wieder zurück.
     private func placeWalls() {
@@ -212,7 +221,7 @@ final class Course {
         while d < length - 110 {
             let s = fenceSide(d + 9), sharp = abs(path.kappa(d + 9)) > 0.009
             if s == 0 && d - lastStraight < 85 { d += 6; continue }
-            let e = s == 0 ? side : s, len: Float = s == 0 ? 15 : 21
+            let e = s == 0 ? side : s, len: Float = s == 0 ? (flow ? 24 : 15) : (flow ? 39 : 21)
             if addWall(d, len, e, sharp ? 1 : 0) { d += len + (sharp ? 15 : 21); lastStraight = d; side = -e } else { d += 5 }
         }
     }
@@ -221,9 +230,14 @@ final class Course {
         if nearCave(a, 14) || nearCave(b, 14) || nearRiver(a, 30) || nearRiver(b, 30) || strait(a, 25) != nil || strait(b, 25) != nil { return false }
         if track.drops.contains(where: { b > $0 - 12 && a < $0 + 30 }) || carts.contains(where: { b > $0.d - 9 && a < $0.d + 9 }) { return false }
         for q in track.shortcuts where b > q.a - 10 && a < q.b + 10 { return false }
+        if flow {        // Anfang der Wand muss anfahrbar sein, Felsen dürfen nicht hineinragen
+            func top(_ e: Float) -> Float { terrain(center(e) + s * (halfW(e) + fenceT), e) }
+            if top(a - 3) - top(a + 3) > 4.5 || top(a - 5) + top(a + 5) - 2 * top(a) < -0.15 || top(a) + top(a + 8) - 2 * top(a + 4) < -0.35 { return false }
+            for k in rocks where -k.pos.z > a - 10 && -k.pos.z < b + 10 { let e = -k.pos.z; if abs(k.pos.x - center(e) - s * (halfW(e) + fenceT)) < k.r + 1.8 { return false } }
+        }
         var p: [V3] = [], d = a
         while d <= b {
-            let x = center(d) + s * (halfW(d) + Self.fenceT)
+            let x = center(d) + s * (halfW(d) + fenceT)
             if let c = altCenter(d), abs(x - c) < 10 { return false }
             if lavaAt(x, d) > 0.1 || !path.inside(x, d, 6) { return false }
             if kickers.contains(where: { d > $0.d - $0.len - 9 && d < $0.d + 9 && abs(x - kickerX($0, d)) < $0.halfW + 2.5 }) { return false }
@@ -262,6 +276,7 @@ final class Course {
     /// Gelände ohne Schluchten
     private func meadow(_ x: Float, _ d: Float) -> Float {
         let out: Float = x < 0 ? -1 : 1, L = path.lim(d, out), x = abs(x) > L ? out * L : x
+        if flow { return flowMeadow(x, d, L) }
         let t = offTrack(x, d)
         var h = base(d) + (noise(x / 14, d / 14) - 0.5) * 0.3
         let kap = path.kappa(d)       // überhöhte Kurven: innen tief, außen hoch
@@ -286,13 +301,13 @@ final class Course {
     func kickerX(_ k: Kicker, _ d: Float) -> Float { (k.alt ? (altCenter(d) ?? center(d)) : center(d)) + k.u }
     func kickerY(_ k: Kicker, _ x: Float, _ d: Float) -> Float {
         let p = clamp((d - k.d + k.len) / k.len, 0, 1.1)
-        return terrain(x, d) + k.h * pow(p, 1.7)
+        return terrain(x, d) + (k.soft ? 0 : k.h * pow(p, 1.7))
     }
     /// Boden unter dem Punkt; Schanzen zählen nur, wenn man nicht unter ihnen ist.
     func ground(_ x: Float, _ d: Float, _ y: Float) -> (h: Float, kicker: Int) {
         if onRoof(x, d, y) { return (roofY(x, d), -2) }
         if let h = deck(x, d), y > h - 1.2 { return (h, -3) }
-        for (i, k) in kickers.enumerated() where d <= k.d && d >= k.d - k.len && abs(x - kickerX(k, d)) < k.halfW {
+        for (i, k) in kickers.enumerated() where !k.soft && d <= k.d && d >= k.d - k.len && abs(x - kickerX(k, d)) < k.halfW {
             let h = kickerY(k, x, d)
             if h < y + 0.5 { return (h, i) }
         }
@@ -301,7 +316,7 @@ final class Course {
     /// Steckt der Punkt seitlich in einer Schanze? Liefert die x-Position an der nächsten Seitenwand.
     func kickerWall(_ p: V3) -> (x: Float, side: Float)? {
         let d = -p.z
-        for k in kickers where d < k.d && d > k.d - k.len {
+        for k in kickers where !k.soft && d < k.d && d > k.d - k.len {
             let kx = kickerX(k, d), o = p.x - kx
             if abs(o) < k.halfW + 0.15 && kickerY(k, clamp(p.x, kx - k.halfW, kx + k.halfW), d) >= p.y + 0.5 { let s: Float = o < 0 ? -1 : 1; return (kx + s * (k.halfW + 0.2), s) }
         }
@@ -348,6 +363,13 @@ final class Course {
         func k(_ d: Float, _ u: Float, _ w: Float, _ l: Float, _ h: Float, _ alt: Bool = false) {
             kickers.append(Kicker(d: d, u: u, halfW: w, len: l, h: h, alt: alt))
         }
+        if flow {
+            kickers = flowKickers(); moundBins = [[Int]](repeating: [], count: Int(maxD) / 16 + 6)
+            for (i, k) in kickers.enumerated() { for b in Int((k.d - k.len) / 16)...Int((k.d + 11) / 16) { moundBins[b].append(i) } }
+            var g = RNG(track.seed &* 91), d: Float = 260, s: Float = 1
+            while d < length - 200 { if !path.turning(d, 5, 60) { addRail(d, d + g.range(36, 56), s * halfW(d) * g.range(0.35, 0.6), false, 1); s = -s }; d += g.range(190, 280) }
+            rails += flowLogs(rails); return
+        }
         defer { kickers.removeAll { path.turning($0.d, 48, 4) || strait($0.d, 55) != nil } }
         if index > 0 { generate(k, r); kickers.sort { $0.d < $1.d }; return }
         k(190, 0, 4, 11, 2.8); k(320, -7, 3.2, 11, 3.2); k(325, 7, 3.2, 11, 3.2)
@@ -384,7 +406,7 @@ final class Course {
     /// Zusätzliche dicke Rohre und lange Geländer überall dort, wo noch Platz ist
     private func morePipes() {
         var g = RNG(track.seed &* 1327 &+ 9), d: Float = 150, side: Float = 1
-        while d < length - 150 && track.theme != .powder {
+        while d < length - 150 && track.theme != .powder && !flow {
             let l = g.range(34, 96), b = d + l, u = side * track.halfWidth * g.range(0.42, 0.66), pipe = g.next() < 0.65, rad: Float = pipe ? g.range(0.26, 0.46) : 0.13
             let taken = rails.contains { q in q.d1 > d - 8 && q.d0 < b + 8 && q.pts.contains { -$0.z > d - 8 && -$0.z < b + 8 && abs($0.x - center(-$0.z) - u) < 3.4 } }
             let blocked = track.shortcuts.contains { d < $0.b + 10 && b > $0.a - 10 } || track.drops.contains { d < $0 + 60 && b > $0 - 8 } || caves.contains { d < $0.b + 6 && b > $0.a - 6 }
@@ -482,6 +504,7 @@ final class Course {
         for c in caves where ![.lava, .mine, .blossom, .candy].contains(track.theme) { ice.append(Ice(d0: c.a + 4, d1: c.b + 10, u: -2.5, w: 4.2, edge: 0)) }      // Höhlenboden
         ice.removeAll { p in track.rivers.contains { p.d1 > $0.d - 14 && p.d0 < $0.d + 14 } || (track.theme == .powder && p.edge == 0) }
         ice.removeAll { p in track.straits.contains { p.d1 > $0.a - 10 && p.d0 < $0.b + 10 } || carts.contains { p.d1 > $0.d - 4 && p.d0 < $0.d + 4 } || brooks.contains { p.d1 > $0.d - 10 && p.d0 < $0.d + 10 } }
+        if flow { ice.removeAll { $0.edge != 0 }; for i in ice.indices { ice[i].w *= 0.75 } }      // an den Wänden ist Farbe statt Eis
         ice.sort { $0.d0 < $1.d0 }
         // kein Eis unter Schanzen: davor enden oder dahinter beginnen
         ice = ice.compactMap { p in
@@ -550,6 +573,7 @@ final class Course {
         case .storm: kinds = [.turbine, .turbine, .turbine, .station]
         case .blossom: kinds = [.pagoda, .shed, .pagoda]
         case .candy: kinds = [.ginger, .cake, .ginger]
+        case .flow: kinds = [.hut]
         }
         for v in track.viaducts {
             var q = Viaduct(d: v, x0: -min(120, path.lim(v, -1) - 4), x1: min(120, path.lim(v, 1) - 4), y: base(v) + 27, piers: []), x = q.x0 + 8
@@ -558,14 +582,15 @@ final class Course {
         }
         while d < length - 110 {
             let kind = kinds[Int(g.next() * (Float(kinds.count) - 0.01))]
-            for s in [Float(-1), 1] where g.next() < (track.theme == .city || track.theme == .storm ? 0.85 : 0.5) {
-                let (r, t): (Float, Float)
+            for s in [Float(-1), 1] where g.next() < (track.theme == .city || track.theme == .storm ? 0.85 : flow ? 0.12 : 0.5) {
+                var (r, t): (Float, Float)
                 switch kind {
                 case .tower: (r, t) = (8, g.range(13, 30)); case .temple: (r, t) = (9, g.range(14, 22)); case .igloo: (r, t) = (3.6, g.range(8, 14))
                 case .station: (r, t) = (6, g.range(12, 18)); case .keep: (r, t) = (4.2, g.range(10, 18)); case .chapel: (r, t) = (5.5, g.range(11, 15)); case .hut: (r, t) = (6.5, g.range(11, 13))
                 case .turbine: (r, t) = (2.2, g.range(7, 13)); case .headframe: (r, t) = (6, g.range(12, 18)); case .shed: (r, t) = (5.5, g.range(10, 15)); case .lighthouse: (r, t) = (3.4, g.range(9, 16))
                 case .pagoda: (r, t) = (6.5, g.range(12, 19)); case .ginger: (r, t) = (5.5, g.range(10, 14)); case .cake: (r, t) = (6, g.range(11, 17)); case .barrier: (r, t) = (4, g.range(9, 18))
                 }
+                if flow { t += 9 }
                 let x = center(d) + s * (halfW(d) + t)
                 if ![-r, 0, r].allSatisfy({ path.inside(x, d + $0, r + 3) }) { continue }
                 if [-r, 0, r].contains(where: { offTrack(x, d + $0) < r + 1.5 || lavaAt(x, d + $0) > 0.1 }) || nearCave(d, r + 14) || nearRiver(d, r + 18) || strait(d, r + 10) != nil || carts.contains(where: { abs(d - $0.d) < r + 5 }) || track.drops.contains(where: { abs(d - $0 - 25) < 45 }) || track.viaducts.contains(where: { abs(d - $0) < r + 5 }) { continue }
@@ -593,28 +618,44 @@ final class Course {
         var d: Float = 135
         while d < length - 90 {
             let s: Float = g.next() < 0.5 ? -1 : 1, big = g.next() < 0.4, rad = big ? g.range(5, 9.5) : g.range(1.6, 3.6)
-            rock(d, s, rad + g.range(2.5, 14), rad, rad * g.range(1.0, 1.7))
-            if g.next() < 0.5 { let q = g.range(1.2, 2.6); rock(d + rad + g.range(1, 5), s, q + g.range(3, 12), q, q * 1.2) }
-            d += g.range(14, 42)
+            rock(d, s, rad + g.range(2.5, 14) + (flow ? 9 : 0), rad, rad * g.range(1.0, 1.7))
+            if g.next() < 0.5 { let q = g.range(1.2, 2.6); rock(d + rad + g.range(1, 5), s, q + g.range(3, 12) + (flow ? 9 : 0), q, q * 1.2) }
+            d += g.range(14, 42) * (flow ? 2.6 : 1)
+        }
+        for c in track.canyons {        // Felsschlucht: hohe, runde Wände links und rechts
+            var e = c.a + 14
+            while e < c.b - 8 { for s in [Float(-1), 1] { let q = g.range(6.5, 9); rock(e + g.range(-2, 2), s, q + g.range(1.4, 3), q, g.range(17, 25)) }; e += g.range(10, 13) }
         }
         // Tore dort, wo niemand hindurchfliegt oder -springt
         func calm(_ d: Float) -> Bool { !path.turning(d, 25, 25) && !nearCave(d, 25) && !nearRiver(d, 40) && strait(d, 20) == nil && !carts.contains { abs($0.d - d) < 25 } && !jellies.contains { abs($0.d - d) < 25 } && altCenter(d) == nil && altCenter(d + 20) == nil && altCenter(d - 20) == nil && !kickers.contains { d > $0.d - 22 && d < $0.d + 24 } }
         d = 150; var i = 0
-        while d < length - 160 { if calm(d) { if i % 3 == 2 { rockGates.append(d) } else { gates.append(d) }; i += 1; d += 270 } else { d += 6 } }
-        for q in rockGates { for s in [Float(-1), 1] { rock(q, s, 9, 7, 17) } }
+        if flow { rockGates = track.canyons.map { $0.a + 24 } }
+        while d < length - 160 && !flow { if calm(d) { if i % 3 == 2 { rockGates.append(d) } else { gates.append(d) }; i += 1; d += 270 } else { d += 6 } }
+        for q in rockGates where !flow { for s in [Float(-1), 1] { rock(q, s, 9, 7, 17) } }
     }
 
     private func plantTrees() {
         var g = RNG(4711 &+ track.seed &* 31)
         var d: Float = -40
+        if flow {        // Riesenbäume dicht an der Rinne
+            var e: Float = 135
+            while e < length - 70 {
+                let s: Float = g.next() < 0.5 ? -1 : 1, near = g.next() < 0.6, t = near ? g.range(7.5, 11) : g.range(17, 32), x = center(e) + s * (halfW(e) + t), r = g.range(0.85, 1.35)
+                let free = path.inside(x, e, 6) && !built(x, e, 4) && canyon(e) < 0.1 && !rocks.contains { simd_length(V2($0.pos.x - x, $0.pos.z + e)) < $0.r + r + 1 }
+                    && !rails.contains { q in e > q.d0 - 6 && e < q.d1 + 6 && q.pts.contains { abs($0.z + e) < 6 && abs($0.x - x) < r + 3 } }
+                if free { let k = Tree(pos: V3(x, terrain(x, e), -e), h: g.range(27, 42), r: r); trees.append(k); solid(k) }
+                e += g.range(20, 46)
+            }
+        }
         while d < maxD - 20 {
             d += g.range(0.4, 1.7) / track.forest
             let side: Float = g.next() < 0.5 ? -1 : 1
-            let t = 8 + 78 * pow(g.next(), 1.3)
+            let t = (flow ? 15 : 8) + 78 * pow(g.next(), 1.3)
             let x = center(d) + side * (halfW(d) + t)
             if !path.inside(x, d, 3) || offTrack(x, d) < 7 || (nearCave(d, 4) && offTrack(x, d) < 17) { continue }
-            if noise(x / 30 + 50, d / 30) < 0.33 || built(x, d, 1.5) { continue }
-            let h = g.range(5, 12)
+            if noise(x / 30 + 50, d / 30) < (flow ? 0.56 : 0.33) || built(x, d, 1.5) { continue }
+            let h = g.range(5, 12) * (flow ? 1.35 : 1)
+            if flow && trees.contains(where: { $0.h > 24 && abs($0.pos.z + d) < 4 && abs($0.pos.x - x) < 4 }) { continue }
             if rocks.contains(where: { abs($0.pos.z + d) < $0.r + 1 && abs($0.pos.x - x) < $0.r + 1 }) { continue }
             let t0 = Tree(pos: V3(x, terrain(x, d) - 0.3, -d), h: h, r: 0.35 + h * 0.03)
             trees.append(t0); buckets[Int(floor(d / 8)), default: []].append(t0)

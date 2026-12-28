@@ -46,10 +46,10 @@ extension World {
 
     // MARK: Festplätze
     func festival() {
-        let c = course, on: Set<Theme> = [.alpine, .city, .valley, .candy, .blossom, .ridge, .sea]
+        let c = course, on: Set<Theme> = [.alpine, .city, .valley, .candy, .blossom, .ridge, .sea, .flow]
         func free(_ d: Float) -> Bool { !c.nearCave(d, 45) && !c.nearRiver(d, 30) && c.strait(d, 25) == nil && c.carts.allSatisfy { abs($0.d - d) > 14 } }
         var spots: [Float] = [], d: Float = 175
-        while d < L0 - 60 { if free(d) && !c.path.turning(d, 4, 4) { spots.append(d); d += dice.range(210, 330) } else { d += 12 } }
+        while d < L0 - 60 && theme != .flow { if free(d) && !c.path.turning(d, 4, 4) { spots.append(d); d += dice.range(210, 330) } else { d += 12 } }
         // Feuerwerk an der Strecke nur auf den Festtagsstrecken und mit großem Abstand; im Ziel überall, wo gefeiert wird
         let along: Set<Theme> = [.city, .candy, .blossom, .sea]; var lastShow: Float = -500
         for (n, d) in spots.enumerated() {
@@ -88,6 +88,7 @@ extension World {
     // MARK: Große Bauwerke
     /// Plätze abseits der Piste; Bäume lassen sie frei
     func planGrand() {
+        if theme == .flow { planBoards(); return }
         let c = course; guard ![Theme.mine, .lava, .sea].contains(theme) else { return }
         for (want, side) in [(Float(125), Float(-1)), (c.length * 0.3, 1), (c.length * 0.52, -1), (c.length * 0.76, 1), (c.length + 35, -1)] {
             search: for e in stride(from: Float(0), through: 90, by: 15) { for s in [side, -side] { for t in [Float(34), 42] {

@@ -345,7 +345,7 @@ final class Rider {
             if course.nearRiver(ld, 14) { w = course.deckHalf(ld) - 1.5 }
             let off = course.path.lim(ld, lx) < Path.far && abs(lx - c) > w + 24      // Absicht: hinüber zur nächsten Kehre
             let miss = off ? 0 : lx - clamp(lx, c - w, c + w)
-            let lim: Float = abs(miss) > 6 ? 17 : 9            // weit daneben: kräftiger zurückholen
+            let lim: Float = course.flow ? (abs(miss) > 3 ? 30 : 14) : abs(miss) > 6 ? 17 : 9            // weit daneben: kräftiger zurückholen
             vel.x -= clamp(miss / max(tti, 0.4) * 1.6, -lim, lim) * dt
         }
 
@@ -393,7 +393,7 @@ final class Rider {
         }
 
         let gr = course.ground(pos.x, d, pos.y)
-        if pos.y <= gr.h { pos.y = gr.h; land(course.normal(pos.x, d, kicker: gr.kicker)); return }
+        if pos.y <= gr.h { pos.y = gr.h; land(course.normal(pos.x, d, kicker: gr.kicker)); if mode == .ground && course.flow { tryRail() }; return }
         tryRail()
     }
 
@@ -517,8 +517,8 @@ final class Rider {
                 let own = hopped || airTime > 0.4      // über eine Bodenwelle gerollt ist kein Sprung aufs Rail
                 on = on && along > 0.7 && dy > (own ? -0.45 : -0.1) && abs(off) < (own ? 1.25 : 0.5) + r.r && vel.y < dir.y * speed + 3 && q.act(UP).y >= 0.25 && !(uber > 0 && uberT < 0.75) }
             if !on {
-                let hop = hopped && mode == .air && airTime < 0.35      // gerade abgesprungen: zählt als Sprung aufs Rail
-                if !hop && abs(off) < r.r + 0.32 && dy < (mode == .air ? -0.12 : 0.1) { hitRail(off, prevPos.x - p.x, dir, r.r); return }
+                let hop = hopped && mode == .air && airTime < 0.35 && !(r.log && dy < -0.7)      // gerade abgesprungen: zählt als Sprung aufs Rail
+                if !hop && abs(off) < r.r + 0.32 && dy < (mode == .air ? (r.log ? 0.04 : -0.12) : 0.1) { hitRail(off, prevPos.x - p.x, dir, r.r); return }
                 continue
             }
             if mode == .air {
@@ -584,7 +584,7 @@ final class Rider {
         if end || release {
             if railTime > 0.25 {
                 call = [abs(railYaw) > 0.8 ? "slide" : "grind"]
-                add(r.wall ? "Wall Slide" : abs(railYaw) > 0.8 ? "Boardslide" : "50-50 Grind", 200 + Int(railTime * 600) / 10 * 10)
+                add(r.log ? "Log Slide" : r.wall ? "Wall Slide" : abs(railYaw) > 0.8 ? "Boardslide" : "50-50 Grind", 200 + Int(railTime * 600) / 10 * 10)
             }
             railCooldown = 0.45
             pos.y += 0.05
@@ -596,6 +596,7 @@ final class Rider {
     /// Von der Lawine erwischt
     func bury() { if mode != .crash { crash() }; buried = true; meter = 0; if !avalanche { uberReady = false } }
     private func crash() {
+        if args.contains("--why") { print("WHY", Int(d), mode, "quer", Int(pos.x - course.center(d)), "t", Int(course.offTrack(pos.x, d)), "v", Int(speed), "luft", airTime, course.treeHit(pos) != nil ? "Baum/Fels" : "Stange/Landung", guided) }
         mode = .crash; crashT = 0; crashes += 1
         comboPts = 0; comboCount = 0; grab = 0; uber = 0; charge = 0
         if !avalanche { meter = max(0, meter - 0.25); if meter < 0.3 { uberReady = false } }
@@ -696,14 +697,15 @@ struct Autopilot {
         case .ground:
             wasAir = false
             let look = d + 10 + r.speed * 0.55
-            var tx = r.course.center(look) + lane
+            let sway = lane + (r.course.flow ? max(0, r.course.halfW(look) - 7) * 0.5 * sin(look / 41 + lane) : 0)      // in den Rinnen von Wand zu Wand
+            var tx = r.course.center(look) + sway
             // im Doppel-S abwechselnd ausfahren und quer durchschneiden
             let useAlt = r.course.ess(look).map { e in self.useAlt && Int((look - e.a) / (e.period / 2)) % 2 == 1 } ?? self.useAlt
             if useAlt, let a = r.course.altCenter(look) { tx = a }
             for k in r.course.kickers where k.d > d + 4 && k.d - k.len < look + 12 && k.alt == (useAlt && r.course.altCenter(k.d) != nil) {
                 tx = r.course.kickerX(k, min(look, k.d)); break
             }
-            if tx == r.course.center(look) + lane, let p = r.course.ice.first(where: { look > $0.d0 && look < $0.d1 - 6 && (g.s & 3) != UInt64(Int($0.d0) & 3) }) {
+            if tx == r.course.center(look) + sway, let p = r.course.ice.first(where: { look > $0.d0 && look < $0.d1 - 6 && (g.s & 3) != UInt64(Int($0.d0) & 3) }) {
                 tx = r.course.iceX(p, look) - p.edge * 1.2            // Eis mitnehmen
             }
             // Brücke: rechtzeitig in die Mitte
