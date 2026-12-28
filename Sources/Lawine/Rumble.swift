@@ -36,6 +36,7 @@ final class Rumble {
         case .thunder(let m): pulse(0.9 * smooth(220, 20, m), 0.4, 0.35)
         case .burn: pulse(0.9, 0.8, 0.35)
         case .crash: pulse(1, 0.4, 0.6)
+        case .scrape(let v): pulse(0.2 + v * 0.07, 0.8, 0.12)
         case .railOn: pulse(0.7, 1, 0.1)
         case .perfect: pulse(0.6, 0.8, 0.22)
         case .uberReady, .letter: pulse(0.5, 0.9, 0.25)

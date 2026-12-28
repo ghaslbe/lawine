@@ -212,11 +212,14 @@ vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v
   if(ca>8.5&&ca<9.5){ float py=max(float(v[i].p[1]),0.0), st=u.theme.z>3.5&&u.theme.z<4.5?3.2:1.0; float g=sin(T*1.1+m[3].x*.06+m[3].z*.05)*.6+.4*sin(T*2.7+m[3].x*.4)+st-1; w.xz+=float2(.8,.35)*g*py*py*.02*st*length(m[1].xyz);
     w.y+=sin(T*3.3+float(v[i].p[0])*9+m[3].z)*.012*length(m[0].xyz)*st*length(float2(v[i].p[0],v[i].p[2])); }      // Wind
   o.w=w.xyz; o.pos=u.viewProj*w; o.n=rot(float3x3(m[0].xyz,m[1].xyz,m[2].xyz)*(float3(v[i].n)/s),bt);
-  o.uv=float2(length(float3(v[i].n)),v[i].p[1]); o.cave=v[i].p[0]; o.c=I[k].c; o.sh=u.lightVP*w; return o; }
+  o.uv=float2(length(float3(v[i].n)),v[i].p[1]); o.cave=v[i].p[ca>11.5?2:0]; o.c=I[k].c; o.sh=u.lightVP*w; return o; }
 vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
   float t; return u.lightVP*float4(bend((I[k].m*float4(float3(v[i].p),1)).xyz,B,t),1); }
 fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n), V=normalize(u.cam.xyz-in.w); float m=in.c.a; float3 alb=in.c.rgb;
+  if(m>11.5){                                 // Pfeilwand: Leuchtpfeile laufen in Fahrtrichtung
+    float s=-in.cave*2-u.params.x*1.5, Y=in.uv.y, d=fract(s+abs(Y)*1.1), wv=.55+.45*sin((s+u.params.x*.4)*1.57); float p=smoothstep(.0,.06,d)*smoothstep(.46,.40,d)*step(abs(Y),.40);
+    float3 c=mix(float3(.012,.03,.08),alb*(.45+.75*wv),p); return float4(fog(c*mix(1.0,2.0,u.params.y),in.w,u,1),1); }
   if(m>10.5){                                 // Bildschirm: laufende Pfeile, Balken, Wellen
     float T=u.params.x+in.ice*20, X=in.cave, Y=in.uv.y; int k=int(fmod(floor(T/3.0),3.0)); float p=0; float3 c2=alb.bgr;
     if(k==0) p=step(.5,fract((Y+abs(X)*.7)*4-T*1.6)); else if(k==1){ float b=floor((X+.5)*9); p=step(Y+.5,.15+.75*abs(sin(T*2.3+b*1.7))*abs(cos(T*1.1+b))); } else p=smoothstep(.08,.0,abs(Y-.3*sin(X*9+T*3)*cos(T)))+step(.8,fract(Y*3+T*.4))*.5;

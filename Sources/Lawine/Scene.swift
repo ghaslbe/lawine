@@ -558,21 +558,17 @@ final class World {
         }
     }
     /// Kurvenbande mit leuchtenden Pfeilen in Fahrtrichtung
+    /// Pfeilwände: laufende Leuchtpfeile in Fahrtrichtung, oben eine Leuchtkante zum Sliden
     private func fences() {
-        var d: Float = 120, run = 0
-        while d < L - 80 {
-            let s = course.fenceSide(d), e = course.fenceSide(d + 3)
-            guard s != 0, s == e else { d += 3; run = 0; continue }
-            func p(_ d: Float) -> V3 { let x = course.center(d) + s * (course.halfW(d) + Course.fenceT); return V3(x, course.terrain(x, d) + 0.62, -d) }
-            let a = p(d), b = p(d + 3), f = simd_normalize(b - a), q = basisQuat(forward: f, up: simd_cross(simd_cross(f, UP), f)), m = (a + b) / 2, l = simd_length(b - a)
-            statics.add(.box, trs(m, q, V3(0.09, 1.15, l + 0.03)), run % 8 < 4 ? V3(0.03, 0.13, 0.42) : V3(0.02, 0.05, 0.16))
-            statics.add(.box, trs(m + UP * 0.62, q, V3(0.16, 0.10, l + 0.03)), V3(0.05, 0.55, 1.1), 3)
-            for k in 0..<2 { for v in [Float(-1), 1] {
-                let o = q.act(V3(-s * 0.055, v * 0.19, (Float(k) - 0.5) * 1.45)), tilt = Quat(angle: v * -0.72, axis: V3(1, 0, 0))
-                statics.add(.box, trs(m + o, q * tilt, V3(0.03, 0.15, 0.62)), V3(0.10, 0.75, 1.4), 3)
-            } }
-            if run % 2 == 0 { statics.limb(a - UP * 0.9, a + UP * 0.7, 0.06, V3(0.5, 0.52, 0.56), 1, caps: false) }
-            d += 3; run += 1
+        for r in course.rails where r.wall {
+            let tone = r.bend > 0 ? V3(1.5, 0.42, 0.06) : V3(0.10, 0.80, 1.5), edge = r.bend > 0 ? V3(1.4, 0.25, 0.10) : V3(0.05, 0.60, 1.2)
+            for i in 0..<r.pts.count - 1 {
+                let a = r.pts[i], b = r.pts[i + 1], f = simd_normalize(b - a), q = basisQuat(forward: f, up: simd_cross(simd_cross(f, UP), f)), m = (a + b) / 2, l = simd_length(b - a)
+                statics.add(.box, trs(m - UP * 0.56, q, V3(0.09, 0.94, l + 0.02)), tone, 12)
+                statics.add(.box, trs(m - UP * 0.05, q, V3(0.17, 0.10, l + 0.03)), edge, 3)
+                if i % 2 == 0 && i > 0 { statics.limb(a - UP * 1.5, a - UP * 0.1, 0.06, V3(0.5, 0.52, 0.56), 1, caps: false) }
+            }
+            if let e = r.pts.last { statics.limb(e - UP * 1.5, e + UP * 0.1, 0.08, V3(0.5, 0.52, 0.56), 1, caps: true) }
         }
     }
     /// Seilbahn neben der Strecke
@@ -629,7 +625,7 @@ final class World {
             if themedTree(t) { continue }
             let tint = g.range(0.8, 1.3); _ = g.next(); tree(t, tint: tint, hot: hot)
         }
-        for (n, r) in course.rails.enumerated() {
+        for (n, r) in course.rails.enumerated() where !r.wall {
             let pipe = r.r > 0.2, down = UP * (r.r * 0.9), steel = hot ? V3(0.16, 0.13, 0.125) : [V3(0.42, 0.46, 0.52), V3(0.62, 0.20, 0.05), V3(0.07, 0.28, 0.62)][n % 3]
             let ring = hot ? V3(1.8, 0.5, 0.05) : Self.neon[(n + course.index) % 3]
             for i in 0..<r.pts.count - 1 {

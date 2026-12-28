@@ -187,6 +187,8 @@ final class Audio {
         case .crash: if !shot("crash", 0.75) { hit(90, 30, 0.8, 0.75, 0.95) }
         case .trick(_, let p): if !shot("trick", p > 2500 ? 0.4 : 0.25) { hit(620, p > 2500 ? 1400 : 980, 0.25, 0, 0.16) }
         case .bank: hit(980, 1320, 0.3, 0, 0.08)
+        case .scrape(let v): if !shot("railhit", 0.2 + v * 0.05) { hit(1200, 600, 0.15, 0.2, 0.2) }
+        case .clang: if !shot("railhit", 0.9) { hit(900, 400, 0.25, 0.4, 0.4) }
         case .railOn: if !shot("railhit", 0.45) { hit(1500, 700, 0.18, 0.3, 0.3) }
         case .uberReady: if !shot("uber", 0.4) { hit(440, 1760, 0.6, 0.1, 0.24) }
         case .letter: if !shot("uber", 0.65) { hit(440, 1760, 0.6, 0.1, 0.24) }

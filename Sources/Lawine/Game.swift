@@ -145,6 +145,7 @@ final class Game {
         if autoplay || phase == .title || phase == .finished { c = demo.controls(player); demoKeys = c }
         if phase == .finished { c.boost = false; c.jump = false; c.pitch = player.d > course.length + 60 ? -1 : 0 }
         if phase == .race { clock += h }
+        player.guided = autoplay || phase == .title || phase == .finished
         player.step(h, c)
         for (i, r) in rivals.enumerated() {
             var c = pilots[i].controls(r)
@@ -153,7 +154,7 @@ final class Game {
             if phase == .race && ahead > 45 + Float(i) * 25 { c.pitch = r.mode == .ground ? 0 : c.pitch; c.boost = false }
             if ahead < -50 { r.meter = max(r.meter, 0.7); c.boost = r.mode == .ground }
             if r.d > course.length + 50 { c = Controls(); c.pitch = -1 }
-            r.step(h, c); r.events.removeAll()
+            r.guided = true; r.step(h, c); r.events.removeAll()
             if r.d > course.length && finishTimes[i] == nil { finishTimes[i] = clock }
         }
         // Rempler
@@ -180,6 +181,7 @@ final class Game {
         case .trick(let n, let p): popup = n; popupPts = p; popupT = 0
         case .land(let i): shake = min(0.5, i * 0.03); burst(player.pos, Int(10 + i * 4), 5, V3(1, 1, 1))
         case .railOn: spray(player, 70)
+        case .scrape(let v): spray(player, 20 + Int(v * 5)); shake = max(shake, v * 0.04)
         case .bigAir: if player.tti > 2.6 { fireworks() }
         case .perfect: say(tr("PERFEKTE LANDUNG!", "PERFECT LANDING!")); fireworks(near: true)
         case .crash: shake = 0.6; burst(player.pos, 90, 7, V3(1, 1, 1)); say(tr("STURZ!", "CRASH!"))

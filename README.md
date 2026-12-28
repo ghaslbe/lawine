@@ -22,6 +22,8 @@
 ## Features
 
 - Fourteen tracks (2.7 to 5.2 km) with real bends and hairpins up to 180 degrees, kickers, cliffs, rails, thick pipes, shortcuts and blue ice that makes you faster
+- Rails to ride onto or jump on; from the side they deflect you like a guardrail, or you crash if you hit them fast and square on
+- Animated arrow walls along the edge that show the way and can be slid; ride off the piste between them, all the way to the edge of the world, which steers you onward
 - Open slopes: leave the track before a hairpin and drop down to the part below
 - A volcano with lava streams and lava caves, deep powder that keeps your tracks, rivers with waterfalls and bridges, viaducts, a neon city
 - An avalanche that chases you down the slope, a haunted mine with rolling carts, ice floes with a shipwreck and a whale, a thunderstorm with gusts and lightning, a cherry blossom valley where the snow melts, and a candy mountain with bouncy jelly
@@ -92,6 +94,8 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 - `--selftest --track 0-13`: the autopilot rides a full race
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
 - `--cavetest`: rides through and over every ice cave
+- `--railtest`: every rail and arrow wall can be ridden and jumped on, never mounted or crossed from the side
+- `--edgetest`: riding far off the piste leads along the edge of the world without a reset
 - `--bendtest`: distance between track sections, seams between slopes, riding across hairpins
 - `--hazardtest`: avalanche, carts, gaps between floes, jelly, thunderstorm, whale
 - `--rumbletest`: controller rumble
@@ -111,6 +115,8 @@ Inspired by the arcade snowboarding games of the early 2000s. This is an indepen
 **Snowboard-Arcade, nativ für den Mac.** Swift und Metal, ohne Spiel-Engine. Gelände, Bäume, Fahrer und Effekte entstehen komplett im Code, nur das Titelbild ist eine Bilddatei.
 
 Vierzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, zwölf Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding. Am Rand stehen Berghotels, Burgen und jubelnde Zuschauer, auf manchen Strecken gibt es Feuerwerk.
+
+Auf Rails kommst du gerade über den Anfang oder mit einem Sprung; von der Seite lenken sie dich ab, schnell und quer dagegen stürzt du. Leuchtende Pfeilwände am Rand zeigen den Weg, und auch auf ihnen kannst du sliden. Dazwischen geht es neben die Piste, bis zum Rand der Welt, der dich wieder in Fahrtrichtung lenkt.
 
 Fertige App: `Lawine.zip` aus dem [neuesten Release](https://github.com/ghaslbe/lawine/releases/latest) laden und entpacken (Apple-Silicon-Mac, macOS 13 oder neuer). Sie ist nicht von Apple beglaubigt, deshalb beim ersten Start unter Systemeinstellungen > Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 

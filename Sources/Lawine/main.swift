@@ -39,6 +39,71 @@ if args.contains("--solidtest") {
     }
     exit(bad == 0 ? 0 : 1)
 }
+// Stangentest: gerade auffahren und aufspringen geht; seitlich gestreift lenkt sie ab, schnell und quer ist ein Sturz
+if args.contains("--railtest") {
+    var bad = 0
+    for ti in Track.all.indices {
+        let c = Course(ti); var n = 0, up = 0, drop = 0, side = 0, sides = 0, mount = 0, again = 0, through = 0, bent = 0, soft = 0
+        for r in c.rails where r.pts.count > 7 {
+            func rider(_ d: Float, _ off: Float, _ ang: Float, _ v: Float, _ lift: Float) -> Rider {
+                let p = Rider(course: c), k = min(max(Int((d - r.d0) / 3 + 0.01), 0), r.pts.count - 2), t = r.pts[k + 1] - r.pts[k], h = atan2(t.x, -t.z) + ang
+                p.place(d: d, speed: v); p.pos.x = r.pts[k].x + off - (d < r.d0 ? t.x / 3 * (r.d0 - d) : 0); p.pos.y = c.ground(p.pos.x, d, c.terrain(p.pos.x, d)).h; p.prevPos = p.pos; p.heading = h
+                p.vel = yawDir(h) * v; if lift > 0 { p.pos.y = r.pts[k].y + lift; p.mode = .air; p.vel.y = t.y / 3 * v - 1 }; return p
+            }
+            func run(_ p: Rider, _ s: Float) -> (rail: Bool, crash: Bool) { for _ in 0..<Int(s * 240) { p.step(1 / 240, Controls()); if p.mode == .rail { return (true, false) }; if p.mode == .crash { return (false, true) } }; return (false, false) }
+            /// Abstand zur Stange, zwischen den Stützpunkten gemittelt; 0, wo keine Stange ist
+            func gap(_ p: Rider) -> V2 {
+                let f = (p.d - r.d0) / 3, k = Int(f); guard f >= 0, k + 1 < r.pts.count else { return V2() }
+                let q = r.pts[k] + (r.pts[k + 1] - r.pts[k]) * (f - Float(k)); return V2(p.pos.x - q.x, p.pos.y - q.y)
+            }
+            n += 1
+            if run(rider(r.d0 - 3, 0, 0, 20, 0), 1).rail { up += 1 } else { print("  \(c.track.name): kein Auffahren bei \(Int(r.d0))") }
+            let m = r.pts.count / 2
+            if [m, m / 2 + 1].contains(where: { run(rider(r.d0 + Float($0) * 3, 0.4, 0, 20, 0.5), 1).rail }) { drop += 1 } else { print("  \(c.track.name): kein Aufspringen bei \(Int(r.d0))") }
+            for s in [Float(-1), 1] { for (a, v) in [(Float(0.12), Float(18)), (0.3, 14), (0.8, 18), (0.12, 36), (0.45, 36)] {
+                let d = r.d0 + Float(m) * 3 - 1.6 / tan(a) - 1; if d < r.d0 + Rider.railRamp + 1 { continue }
+                let p = rider(d, s * 1.8, -s * a, v, 0); sides += 1; var state = 0, clangs = 0, grazed = false, last = ""
+                for _ in 0..<700 {
+                    let g0 = gap(p), was = g0.x; if p.mode != .rail { last = "\(p.mode) \(g0) \(p.vel) \(p.airTime)" }
+                    p.step(1 / 240, Controls())
+                    if state == 0 && p.mode == .rail { let g = gap(p); state = p.d > r.d0 + Rider.railRamp && p.d < r.d1 && abs(g.x) < 0.3 && abs(g.y) < 0.3 && g0.y < -0.1 && p.airTime < 0.35 ? 2 : 4; break }; if state == 0 && p.mode == .crash { state = 1 }
+                    if state == 0 { let g = gap(p); if g.x * was < 0 && g.y < 0 && g.y > -1.7 { state = 3; break } }
+                    for e in p.events { if case .clang = e { clangs += 1 }; if case .scrape(let v) = e { grazed = true; if v > Rider.railCrash.speed && a > 0.7 { soft += 1; print("  \(c.track.name): quer dagegen ohne Sturz bei \(Int(p.d))") } } }; p.events.removeAll()
+                }
+                if state == 0 && grazed { bent += 1; }
+                if state == 1 { side += 1; if clangs > 1 { again += 1 } }
+                if state == 2 { mount += 1; print("  \(c.track.name): seitlich aufgestiegen bei \(Int(p.d)), Winkel \(a) Tempo \(v), Stange ab \(Int(r.d0)), vorher \(last)") }
+                if state == 3 { through += 1; print("  \(c.track.name): durch die Stange \(Int(r.d0))-\(Int(r.d1)) gefahren bei \(p.d), \(p.mode), Abstand \(gap(p)), Tempo \(p.vel), Luft \(p.airTime)") }
+            } }
+        }
+        print("\(c.track.name): \(n) Stangen, aufgefahren \(up), aufgesprungen \(drop), seitlich \(side) von \(sides) gestürzt, \(bent) abgelenkt, der Rest vorbei; \(mount)-mal aufgestiegen, \(through)-mal hindurch, \(again)-mal gleich wieder dagegen"); bad += mount + through + soft + (n - up) + (n - drop)
+    }
+    exit(bad == 0 ? 0 : 1)
+}
+// Randtest: schräg hinausfahren; niemand wird zurückgesetzt, alle kommen am Rand der Welt voran
+if args.contains("--edgetest") {
+    var bad = 0
+    for ti in Track.all.indices {
+        let c = Course(ti); var runs = 0, reset = 0, slow = 0, along: Float = 0
+        for d0 in stride(from: Float(200), to: c.length - 500, by: 130) { for s in [Float(-1), 1] {
+            if c.path.lim(d0, s) < Path.far { continue }
+            let r = Rider(course: c); r.place(d: d0, speed: 25); r.pos.x += s * (c.halfW(d0) + Rider.edge(c) - 18); r.pos.y = c.terrain(r.pos.x, d0); r.prevPos = r.pos; r.heading += s * 0.6; r.vel = yawDir(r.heading) * 25; runs += 1
+            var worst: Float = 0, least: Float = 999, last = r.pos, n = r.crashes, warp = r.warp.n, jumped = false, edge = 0, why = "", gain: Float = 0
+            for i in 0..<Int(12 * 240) {
+                let was = "\(r.mode)"; var k = Controls(); k.steer = i < 960 ? s * 0.25 : 0; k.pitch = 0.5; r.step(1 / 240, k)
+                if r.warp.n == warp && r.crashes == n && simd_distance(r.pos, last) > 25 { jumped = true; if !why.isEmpty { why += ", " }; why += "\(Int(simd_distance(r.pos, last))) m bei \(Int(r.d)) \(r.mode) v=\(Int(r.speed)) von x=\(Int(last.x)) d=\(Int(-last.z)) nach x=\(Int(r.pos.x)), Grenze \(Int(c.path.lim(-last.z, last.x)))/\(Int(c.path.lim(r.d, r.pos.x))) vorher \(was)" }
+                if let q = arg("--spur").flatMap({ Int($0) }), q == ti * 100000 + Int(d0) * 10 + (s > 0 ? 1 : 0), i % 24 == 0 || simd_distance(r.pos, last) > 25 { print("   \(i)", r.mode, "x", r.pos.x, "y", r.pos.y, "d", r.d, "h", c.terrain(r.pos.x, r.d), "v", r.vel, "t", c.offTrack(r.pos.x, r.d), "lim", c.path.lim(r.d, r.pos.x), "mate", c.path.mate(r.d, r.pos.x), "kopf", r.heading - c.heading(r.d)) }
+                n = r.crashes; warp = r.warp.n; last = r.pos
+                let t = c.offTrack(r.pos.x, r.d); if c.path.lim(r.d, r.pos.x) >= Path.far { let o = t - Rider.edge(c); if o > 0 { least = min(least, o); worst = max(worst, o - least) } else { least = 999 }; if t > Rider.edge(c) - 12 && r.mode == .ground { edge += 1; gain += -r.vel.z / 240 } }
+            }
+            if jumped { reset += 1; print("  \(c.track.name): versetzt, Start \(Int(d0)) Seite \(Int(s)), jetzt d=\(Int(r.d)): \(why)") }
+            if edge > 480 && (gain < Float(edge) / 240 * 5 || worst > 8) { slow += 1; print("  \(c.track.name): am Rand zu langsam, Start \(Int(d0)) Seite \(Int(s)), \(Int(gain)) m in \(edge / 240) s, \(Int(worst)) m drüber") }
+            along += Float(edge) / 240
+        } }
+        print("\(c.track.name): \(runs) Fahrten, \(reset)-mal versetzt, \(slow)-mal hängen geblieben, zusammen \(Int(along)) s am Rand"); bad += reset + slow
+    }
+    exit(bad == 0 ? 0 : 1)
+}
 // Kurventest: genug Abstand zwischen den Streckenteilen, Umrechnung hin und zurück, Querfeldein-Sprünge
 if args.contains("--fps") { setvbuf(stdout, nil, _IOLBF, 0) }
 if let v = arg("--leap").flatMap({ Float($0) }) { Course.leapMax = v }

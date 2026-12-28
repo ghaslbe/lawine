@@ -3,7 +3,8 @@ import Foundation
 
 struct Kicker { var d: Float; var u: Float; var halfW: Float; var len: Float; var h: Float; var alt = false }
 /// r = Rohrdicke; pts liegt auf der Oberkante
-struct Rail { var pts: [V3]; var d0: Float; var d1: Float; var r: Float = 0.1 }
+/// wall: Pfeilwand am Pistenrand, auf deren Oberkante man genauso slidet; bend = 1 in engen Kehren
+struct Rail { var pts: [V3]; var d0: Float; var d1: Float; var r: Float = 0.1; var wall = false; var bend: Float = 0 }
 enum Theme { case alpine, city, glacier, ridge, lava, valley, powder, avalanche, mine, sea, storm, blossom, candy }
 /// Fluss in einer Schlucht quer zur Piste; auf der Seite side stürzt der Wasserfall herab
 struct River { var d: Float; var side: Float }
@@ -98,7 +99,7 @@ final class Course {
             y -= 0.5 * (s + slope(Float(i + 1)))
         }
         layout(); buildFeatures(); placeCaves(); morePipes(); placeToys()
-        placeIce(); placeLava(); placeSites(); placeRocks(); plantTrees()
+        placeIce(); placeLava(); placeSites(); placeRocks(); plantTrees(); placeWalls()
     }
 
     /// Verteilt 90°- und 180°-Kurven auf alle freien Abschnitte; kein Streckenteil darf einem anderen zu nahe kommen
@@ -197,13 +198,42 @@ final class Course {
     /// Seite der Kurvenbande (-1, +1) oder 0
     func fenceSide(_ d: Float) -> Float {
         guard d > 120, d < length - 80 else { return 0 }
-        if nearCave(d, 6) || nearRiver(d, 16) || track.open > 0.9 || strait(d, 14) != nil { return 0 }
+        if nearCave(d, 6) || nearRiver(d, 16) || strait(d, 14) != nil { return 0 }
         for s in track.shortcuts where d > s.a - 25 && d < s.b + 25 { return 0 }
         if ess(d) != nil, let a = altCenter(d), abs(center(d) - a) < halfW(d) + 9 { return 0 }     // Durchfahrt der Direktlinie bleibt offen
         let k = center(d + 14) + center(d - 14) - 2 * center(d) + path.kappa(d) * 196
         return abs(k) < 0.8 ? 0 : (k > 0 ? -1 : 1)
     }
     static let fenceT: Float = 1.3
+    /// Einzelne Pfeilwände zeigen, wo es weitergeht: in Kurven dicht hintereinander an der Außenseite,
+    /// auf Geraden ab und zu eine. Dazwischen bleibt offen, man kann neben die Piste und wieder zurück.
+    private func placeWalls() {
+        var d: Float = 130, side: Float = 1, lastStraight: Float = 0
+        while d < length - 110 {
+            let s = fenceSide(d + 9), sharp = abs(path.kappa(d + 9)) > 0.009
+            if s == 0 && d - lastStraight < 85 { d += 6; continue }
+            let e = s == 0 ? side : s, len: Float = s == 0 ? 15 : 21
+            if addWall(d, len, e, sharp ? 1 : 0) { d += len + (sharp ? 15 : 21); lastStraight = d; side = -e } else { d += 5 }
+        }
+    }
+    private func addWall(_ a: Float, _ len: Float, _ s: Float, _ bend: Float) -> Bool {
+        let b = a + len
+        if nearCave(a, 14) || nearCave(b, 14) || nearRiver(a, 30) || nearRiver(b, 30) || strait(a, 25) != nil || strait(b, 25) != nil { return false }
+        if track.drops.contains(where: { b > $0 - 12 && a < $0 + 30 }) || carts.contains(where: { b > $0.d - 9 && a < $0.d + 9 }) { return false }
+        for q in track.shortcuts where b > q.a - 10 && a < q.b + 10 { return false }
+        var p: [V3] = [], d = a
+        while d <= b {
+            let x = center(d) + s * (halfW(d) + Self.fenceT)
+            if let c = altCenter(d), abs(x - c) < 10 { return false }
+            if lavaAt(x, d) > 0.1 || !path.inside(x, d, 6) { return false }
+            if kickers.contains(where: { d > $0.d - $0.len - 9 && d < $0.d + 9 && abs(x - kickerX($0, d)) < $0.halfW + 2.5 }) { return false }
+            let q = V3(x, terrain(x, d) + lerp(0.3, 1.15, smooth(a, a + 7, d)), -d)
+            if rails.contains(where: { r in d > r.d0 - 6 && d < r.d1 + 6 && r.pts.contains { abs($0.z - q.z) < 3 && abs($0.x - x) < 3 } }) { return false }
+            if trees.contains(where: { abs($0.pos.z - q.z) < 4 && abs($0.pos.x - x) < $0.r + 1.6 }) || sites.contains(where: { abs($0.d - d) < $0.r + 3 && abs(center($0.d) + $0.side * (halfW($0.d) + $0.t) - x) < $0.r + 2 }) { return false }
+            p.append(q); d += 3
+        }
+        rails.append(Rail(pts: p, d0: a, d1: d - 3, r: 0.1, wall: true, bend: bend)); return true
+    }
     // MARK: Fluss, Wasserfall, Brücke
     static let deckLen: Float = 11, fallT: Float = 19
     func nearRiver(_ d: Float, _ m: Float) -> Bool { track.rivers.contains { abs(d - $0.d) < m } }
@@ -596,11 +626,11 @@ final class Course {
         trees.removeAll(where: away); for k in buckets.keys { buckets[k]!.removeAll(where: away) }
         let b = Int(floor(-p.z / 8)); for k in b - 1...b + 1 { buckets[k, default: []].append(Tree(pos: p, h: 20, r: solid)) }
     }
-    func treeHit(_ p: V3) -> Tree? {
+    func treeHit(_ p: V3, _ room: Float = 0.35) -> Tree? {
         let b = Int(floor(-p.z / 8))
         for k in b - 1...b + 1 {
             for t in buckets[k] ?? [] {
-                if p.y < t.pos.y + t.h * 0.8 && simd_length(V2(p.x - t.pos.x, p.z - t.pos.z)) < t.r + 0.35 { return t }
+                if p.y < t.pos.y + t.h * 0.8 && simd_length(V2(p.x - t.pos.x, p.z - t.pos.z)) < t.r + room { return t }
             }
         }
         return nil
