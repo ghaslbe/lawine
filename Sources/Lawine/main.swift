@@ -213,6 +213,13 @@ if let dir = arg("--shots") {
     d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
     let t = R.dev.makeTexture(descriptor: d)!
     var now: Float = 0
+    if let q = arg("--film")?.split(separator: ":").compactMap({ Float($0) }), q.count == 2 {      // Bildfolge mit 20 Bildern je Sekunde: ab Meter:Sekunden
+        var f = Frame(); while g.player.d < q[0] && g.phase != .finished { g.update(1 / 60); f = g.frame(1 / 60) }
+        g.lookBack = args.contains("--back")
+        for i in 0..<Int(q[1] * 20) { for _ in 0..<3 { g.update(1 / 60); f = g.frame(1 / 60) }
+            R.hudTex = hud.render(g, dev: R.dev, width: w, height: h); R.draw(f, to: t, wait: true); savePNG(t, String(format: "%@/f%03d.png", dir, i)) }
+        exit(0)
+    }
     if let ds = arg("--atd") {
         var f = Frame(), cpu = 0.0, frames = 0, worst = 0.0
         for s in ds.split(separator: ",").compactMap({ Float($0) }) {
