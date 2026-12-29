@@ -28,4 +28,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Lawine.zip --title "LAWINE $GITHUB_REF_NAME" --notes "Unzip and open Lawine.app. Apple Silicon, macOS 13 or later. The app is not notarized: on first launch, allow it in System Settings > Privacy & Security (Open Anyway)."
+          gh release create "$GITHUB_REF_NAME" Lawine.zip --title "LAWINE $GITHUB_REF_NAME" --notes "Unzip and open Lawine.app. Apple Silicon, macOS 13 or later. The app is not notarized: on first launch, allow it in System Settings > Privacy & Security (Open Anyway). Free for noncommercial use (PolyForm Noncommercial 1.0.0)." \
+            || gh release upload "$GITHUB_REF_NAME" Lawine.zip --clobber

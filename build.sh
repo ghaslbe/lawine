@@ -6,7 +6,7 @@ swift build -c release
 A=Lawine.app; rm -rf $A; mkdir -p $A/Contents/MacOS $A/Contents/Resources/audio
 [[ -d audio/voice ]] && cp -R audio/voice $A/Contents/Resources/audio/
 cp audio/*.wav audio/*.m4a $A/Contents/Resources/audio/
-cp art/titel.jpg $A/Contents/Resources/
+cp art/titel.jpg LICENSE $A/Contents/Resources/
 cp .build/release/Lawine $A/Contents/MacOS/
 cat > $A/Contents/Info.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>

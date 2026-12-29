@@ -121,7 +121,7 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 
 ## License
 
-The code is released under the [MIT License](LICENSE). The generated media are subject to the terms of the models that made them:
+The source code is public under the [PolyForm Noncommercial License 1.0.0](LICENSE): use, change and share it for any noncommercial purpose. Commercial use needs permission. The generated media are subject to the terms of the models that made them:
 
 Music and sound effects were generated with Stable Audio 3; see the [Stability AI license](https://stability.ai/license) for the model's terms.
 
@@ -166,4 +166,4 @@ Switch-Controller (Pro Controller oder Joy-Con-Paar): B springt, Y boostet, X se
 
 Eigene Musik: Dateien in einen Ordner `mp3` neben `Lawine.app` legen und im Menü mit T auswählen oder mit X zufällig untermischen lassen.
 
-Der Code steht unter der [MIT-Lizenz](LICENSE). Für Musik, Geräusche, Stimme und Titelbild gelten die Bedingungen der KI-Modelle, mit denen sie erzeugt wurden (siehe [License](#license)).
+Der Code steht unter der [PolyForm Noncommercial License 1.0.0](LICENSE): private und andere nicht kommerzielle Nutzung, Änderung und Weitergabe sind erlaubt, kommerzielle Nutzung nur mit Genehmigung. Für Musik, Geräusche, Stimme und Titelbild gelten die Bedingungen der KI-Modelle, mit denen sie erzeugt wurden (siehe [License](#license)).
