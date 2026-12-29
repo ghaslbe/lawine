@@ -73,7 +73,7 @@ open Lawine.app
 | J K L I | Four grabs, two keys together for six more; with Shift and a full bar: uber tricks |
 | R / Esc or P / M / N | Back on track, pause menu, music on/off, next song |
 | X | Shuffle on/off: a different song for every ride, including your own |
-| F | In the menu: start the demo |
+| F / H | In the menu: start the demo, open the project page in the browser |
 | V | Announcer and rider voices on/off |
 | C | Hold to look back |
 | T / G | In the menu: choose music, switch language |
@@ -106,6 +106,7 @@ Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
 - `--selftest --track 0-17`: the autopilot rides a full race (15 to 17 are the long races)
 - `--tourtest --track 15-17`: exits, stage changes and restarts in the long races
 - `--jittertest --track 0-17`: finds sudden jumps of camera and rider
+- `--linktest`: the project link in the menu
 - `--shuffletest`: shuffle order and demo from the menu
 - `--solidtest`: no rail crosses a kicker, kickers are solid from every side
 - `--cavetest`: rides through and over every ice cave
@@ -155,7 +156,7 @@ Selbst bauen und starten: `./build.sh`, danach `open Lawine.app` (macOS 13 oder 
 | J K L I | Vier Grabs, zwei Tasten zusammen ergeben sechs weitere; mit Shift und voller Leiste Über-Tricks |
 | R / Esc oder P / M / N | Zurück auf die Piste, Pausenmenü, Musik an/aus, nächstes Lied |
 | X | Zufallsmusik an/aus: bei jeder Fahrt ein anderes Lied, auch eigene |
-| F | Im Menü: Vorführung starten |
+| F / H | Im Menü: Vorführung starten, Projektseite im Browser öffnen |
 | V | Ansager und Rufe der Fahrer an/aus |
 | C | Halten: Blick zurück |
 | T / G | Im Menü: Musik wählen, Sprache wechseln |

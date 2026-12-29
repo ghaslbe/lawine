@@ -12,6 +12,11 @@ final class HUD {
     private var shownScore: Float = 0
     var W: CGFloat = 1600
     let H: CGFloat = 900
+    /// Link zur Projektseite unten rechts im Startmenü
+    static let site = URL(string: "https://github.com/ghaslbe/lawine")!
+    private var siteBox: NSRect { NSRect(x: W - 452, y: 28, width: 420, height: 46) }
+    /// Mausklick in Fensterpunkten; der Bildschirm ist immer 900 Einheiten hoch
+    func hitsSite(_ p: NSPoint, height: CGFloat) -> Bool { let k = H / max(height, 1); return siteBox.contains(NSPoint(x: p.x * k, y: p.y * k)) }
 
     private var fonts: [CGFloat: NSFont] = [:]
     func font(_ s0: CGFloat, italic: Bool = true) -> NSFont {
@@ -157,7 +162,9 @@ final class HUD {
         ctx.endTransparencyLayer(); ctx.restoreGState()
     }
     private func title(_ g: Game) {
-        let t = g.phaseT
+        let t = g.phaseT, la = out((t - 1.8) / 0.3), b = siteBox
+        slab(b.minX, b.minY, b.width, b.height, panel.withAlphaComponent(0.75 * la)); slab(b.minX - 6, b.minY, 6, b.height, orange.withAlphaComponent(la))
+        text("H", b.minX + 20, b.minY + 13, 20, orange, italic: false, alpha: la); text("github.com/ghaslbe/lawine  ↗", b.minX + 50, b.minY + 13, 20, italic: false, alpha: la)
         NSGradient(starting: NSColor.black.withAlphaComponent(0.66 * out(t / 0.5)), ending: .clear)!.draw(in: NSRect(x: 0, y: 0, width: W * 0.64, height: H), angle: 0)
         slam("LAWINE", 78, 670, 170, t: t - 0.25, align: 0, from: 1.5)
         cyan.setFill(); NSRect(x: 90, y: 666, width: 610 * out((t - 0.6) / 0.45), height: 5).fill()

@@ -449,6 +449,14 @@ if args.contains("--tourtest") {
     check(!g.loading && g.trackIndex == ti - 1, "Streckenwahl zurück"); g.start(); for _ in 0..<600 { g.update(1 / 60); _ = g.frame(1 / 60) }; check(g.player.d > 20 && g.riders.allSatisfy { $0.course === g.course }, "danach normales Rennen")
     exit(bad == 0 ? 0 : 1)
 }
+// Link im Startmenü: nur ein Klick auf das Feld zählt, auch bei anderer Fenstergröße
+if args.contains("--linktest") {
+    let g = Game(track: 0), h = HUD(), dev = MTLCreateSystemDefaultDevice()!; var bad = 0
+    for (w, y) in [(1280, 720), (1728, 1000), (900, 900)] { _ = h.render(g, dev: dev, width: w * 2, height: y * 2); let k = CGFloat(y) / 900, W = CGFloat(w)
+        let on = h.hitsSite(NSPoint(x: W - 240 * k, y: 50 * k), height: CGFloat(y)), off = [NSPoint(x: W / 4, y: 50 * k), NSPoint(x: W - 240 * k, y: 120 * k), NSPoint(x: W - 10 * k, y: 50 * k)].contains { h.hitsSite($0, height: CGFloat(y)) }
+        print(w, y, on && !off ? "ok" : "FEHLER"); if !on || off { bad += 1 } }
+    print("öffnet mit:", NSWorkspace.shared.urlForApplication(toOpen: HUD.site)?.lastPathComponent ?? "nichts"); exit(bad == 0 ? 0 : 1)
+}
 // Ruckler suchen: ganze Fahrt mit leicht schwankender Bildrate, jeden Ruck von Kamera, Blick und Figur melden
 if args.contains("--jittertest") {
     let g = Game(track: arg("--track").flatMap { Int($0) } ?? 14), path = g.course.path; g.autoplay = !args.contains("--hand"); g.start(); var hand = Controls(), handT: Float = 0, hist: [(V3, V3, V3)] = [], shake: [String: (Float, Float, Float, Float)] = [:], flips = 0, limbs: [[V3]] = [], limbSum: [String: [Float]] = [:]
@@ -590,7 +598,11 @@ final class GameView: MTKView, MTKViewDelegate {
         game.musicName = audio.musicName
         game.onEvent = { [weak self] e in guard let self else { return }; self.audio.event(e); if case .trick = e { self.audio.say(self.game.player.call) }; self.rumble.event(e, self.game) }; game.onBeep = { [weak self] in self?.audio.beep($0) }
     }
-    override func mouseDown(with e: NSEvent) { if game.splash > 0 { _ = game.wake() } }
+    @objc func openSite() { game.idle = 0; NSWorkspace.shared.open(HUD.site) }
+    override func mouseDown(with e: NSEvent) {
+        if game.splash > 0 { _ = game.wake(); return }
+        if game.phase == .title && hud.hitsSite(convert(e.locationInWindow, from: nil), height: bounds.height) { openSite() }
+    }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with e: NSEvent) {
         if e.modifierFlags.contains(.command) { super.keyDown(with: e); return }
@@ -608,6 +620,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case 17 where game.phase == .title: audio.chooseMusic(e.modifierFlags.contains(.shift) ? -1 : 1); game.musicName = audio.musicName; game.musicT = 0
         case 5 where game.phase == .title: Language.toggle(); game.musicName = audio.musicName; game.moodT = 0; game.trackT = 0; game.musicT = 0; NSApp.mainMenu = (NSApp.delegate as? AppDelegate)?.makeMenu()
         case 3 where game.phase == .title: game.demoFromMenu()
+        case 4 where game.phase == .title: openSite()
         case 7: audio.toggleShuffle(); game.musicName = audio.musicName; game.musicT = 0
         case 126, 13: game.select(-1)
         case 125, 1: game.select(1)
@@ -679,17 +692,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!, view: GameView!
     func makeMenu() -> NSMenu {
         let menu = NSMenu(), item = NSMenuItem(), sub = NSMenu(); menu.addItem(item); item.submenu = sub
+        let site = sub.addItem(withTitle: tr("Projektseite auf GitHub", "Project page on GitHub"), action: #selector(GameView.openSite), keyEquivalent: ""); site.target = view
         let full = sub.addItem(withTitle: tr("Vollbild", "Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"); full.keyEquivalentModifierMask = [.command, .control]
         sub.addItem(withTitle: tr("Lawine beenden", "Quit Lawine"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
     }
     func applicationDidFinishLaunching(_ n: Notification) {
-        NSApp.mainMenu = makeMenu()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Lawine"; window.collectionBehavior = .fullScreenPrimary; window.delegate = self; window.isReleasedWhenClosed = false
         view = GameView(frame: window.contentLayoutRect)
         do { try view.setup() } catch { let a = NSAlert(); a.messageText = tr("Grafik konnte nicht gestartet werden", "Could not start graphics"); a.informativeText = "\(error)"; a.runModal(); NSApp.terminate(nil); return }
         if !args.contains(where: { $0.hasSuffix("test") || $0 == "--menu" }) { view.game.splash = Game.splashTime }
+        NSApp.mainMenu = makeMenu()
         window.contentView = view; window.center(); window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view); NSApp.activate(ignoringOtherApps: true)
         if args.contains("--keytest") { keyTest() }
     }
