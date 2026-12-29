@@ -7,8 +7,11 @@ struct Uniforms {
     var viewProj = M4(), lightVP = M4(), invViewProj = M4()
     var cam = V4(), sunDir = V4(), sunCol = V4(), ambSky = V4(), ambGround = V4(), skyTop = V4(), skyHor = V4(), params = V4(), camRight = V4(), camUp = V4(), theme = V4()
     var l0 = V4(), l1 = V4(), l2 = V4(), l3 = V4(), l4 = V4(), l5 = V4(), l6 = V4(), l7 = V4()
+    var m0 = V4(), m1 = V4(), m2 = V4(), m3 = V4(), m4 = V4(), m5 = V4(), m6 = V4(), m7 = V4(), n0 = V4(), n1 = V4(), n2 = V4(), n3 = V4()
 }
-struct Camera { var eye = V3(0, 5, 10), target = V3(), up = UP, fov: Float = 1.1 }
+struct Camera { var eye = V3(0, 5, 10), target = V3(), up = UP, fov: Float = 1.1
+    /// genaue Lage in der gebogenen Welt, falls schon bekannt
+    var world: (eye: V3, target: V3)? }
 
 struct Frame {
     var cam = Camera(), focus = V3(), mood = Mood.all[0], time: Float = 0
@@ -44,7 +47,10 @@ final class Renderer {
         var g: [Int: [V3]] = [:]
         for l in world.statics.l { for i in l { let q = i.m.columns.3; g[Int(floor(-q.z / Self.block)), default: []].append(p.bend(V3(q.x, q.y, q.z))) } }
         blockBall = g.mapValues { ball($0, 34) }
+        // w über 100: weißes Flutlicht, sonst warmes Licht
+        nightLamps = !world.course.flow ? [] : world.lamps.map { V4(p.bend($0), 1.3) } + world.torches.map { V4(p.bend($0 + UP * 0.4), 1.7) } + world.floods.map { V4(p.bend($0.p), 100.95) }
     }
+    private var nightLamps: [V4] = []
     private let sem = DispatchSemaphore(value: 3)
     private let shadowTex: MTLTexture
     private var msaa, depth, hdr, half, bloom: MTLTexture!
@@ -98,7 +104,16 @@ final class Renderer {
         try make("bright", "fullV", "brightF", kind: 2); try make("post", "fullV", "postF", kind: 3)
     }
 
+    /// Etappen eines langen Rennens liegen fertig bereit, damit der Übergang ohne Ruckeln klappt
+    private typealias Pack = (MTLBuffer, MTLBuffer, MTLBuffer, MTLBuffer, [MTLBuffer?], [[Float]], MTLBuffer, [V4], [Int: V4], [V4])
+    private var packs: [ObjectIdentifier: Pack] = [:]
+    func preload(_ ws: [World]) {
+        packs = [:]; let now = world
+        for w in ws { setWorld(w); packs[ObjectIdentifier(w)] = (tvb, tib, mvb, mib, statics, staticZ, bendBuf, chunkBall, blockBall, nightLamps) }
+        if !ws.isEmpty { setWorld(now) }
+    }
     func setWorld(_ w: World) {
+        if let p = packs[ObjectIdentifier(w)] { world = w; (tvb, tib, mvb, mib, statics, staticZ, bendBuf, chunkBall, blockBall, nightLamps) = (p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9); return }
         func buf<T>(_ a: [T]) -> MTLBuffer { a.withUnsafeBytes { dev.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! } }
         world = w; tvb = buf(w.tv); tib = buf(w.ti); mvb = buf(w.mv); mib = buf(w.mi)
         statics = w.statics.l.map { $0.isEmpty ? nil : buf($0) }; staticZ = w.statics.l.map { $0.map { -$0.m.columns.3.z } }; prepare()
@@ -132,7 +147,7 @@ final class Renderer {
             let o = off; off = (off + n + 255) & ~255; return o
         }
         let aspect = Float(target.width) / Float(target.height), flat = f.cam, path = world.course.path
-        var c = flat; c.eye = path.bend(flat.eye); c.target = path.bend(flat.target); c.up = path.turn(flat.up, -flat.eye.z)
+        var c = flat; c.eye = flat.world?.eye ?? path.bend(flat.eye); c.target = flat.world?.target ?? path.bend(flat.target); c.up = path.turn(flat.up, -flat.eye.z)
         let view = lookAt(eye: c.eye, target: c.target, up: c.up)
         var u = Uniforms()
         u.viewProj = perspective(fovY: c.fov, aspect: aspect, near: 0.25, far: 4200) * view
@@ -151,7 +166,15 @@ final class Renderer {
         let gl = V4(f.glow, 0); u.ambSky += gl * 0.30; u.ambGround += gl * 0.15; u.skyHor += gl * 0.05        // Widerschein des Feuerwerks
         u.camRight = V4(view.columns.0.x, view.columns.1.x, view.columns.2.x, 0); u.camUp = V4(view.columns.0.y, view.columns.1.y, view.columns.2.y, 0)
         u.theme = V4(world.course.track.theme == .lava ? 1 : 0, world.course.track.theme == .powder ? 1 : 0, world.course.track.theme.code, 0)
-        if m.night > 0 || u.theme.x > 0 {
+        u.theme.w = 8
+        if m.night > 0 && !nightLamps.isEmpty {       // offener Berg: 20 Lichter rund um einen Punkt vor dem Fahrer, zum Rand hin ausgeblendet
+            let dark = 1 - 0.48 * m.night; u.sunCol *= dark; u.ambSky *= dark; u.ambGround *= dark      // die Lampen sollen den Schnee beleuchten, nicht der Mond
+            let at = path.bend(f.focus) + fw * 38
+            let near = nightLamps.map { (q: V4) -> (l: V4, r: Float) in (q, simd_distance(V3(q.x, q.y, q.z), at)) }.filter { $0.r < 130 }.sorted { $0.r < $1.r }.prefix(20)
+            let end = near.count == 20 ? near.last!.r : 130
+            withUnsafeMutablePointer(to: &u.l0) { p in p.withMemoryRebound(to: V4.self, capacity: 20) { p in for (i, q) in near.enumerated() { var l = q.l; let k = smooth(end, end * 0.75, q.r) * smooth(0, 0.4, m.night); l.w = l.w > 100 ? 100 + (l.w - 100) * k : l.w * k; p[i] = l } } }
+            u.theme.w = 20
+        } else if m.night > 0 || u.theme.x > 0 {
             let near = world.lamps.sorted { simd_distance_squared($0, f.focus) < simd_distance_squared($1, f.focus) }.prefix(8).map { V4(path.bend($0), u.theme.x > 0 ? 0.6 : 1.5) }
             withUnsafeMutablePointer(to: &u.l0) { p in for (i, l) in near.enumerated() { p[i] = l } }
         }

@@ -63,6 +63,15 @@ final class Path {
     func inside(_ x: Float, _ d: Float, _ m: Float) -> Bool { abs(x) < lim(d, x) - m }
     func bend(_ p: V3) -> V3 { let c = at(-p.z); return V3(c.x + cos(c.z) * p.x, p.y, c.y + sin(c.z) * p.x) }
     func turn(_ v: V3, _ d: Float) -> V3 { let t = theta(d), c = cos(t), s = sin(t); return V3(v.x * c - v.z * s, v.y, v.x * s + v.z * c) }
+    /// Wie eng die Welt hier zusammenläuft: 1 = auf der Linie, 0 = Mittelpunkt der Kurve
+    func squeeze(_ x: Float, _ d: Float) -> Float { 1 - kappa(d) * x }
+    /// Punkt q starr an p befestigt statt mitgebogen (sonst wird nahe am Mittelpunkt einer Kehre alles schmal), wieder in gerade Koordinaten
+    func rigid(_ q: V3, about p: V3, _ k: Float = 1) -> V3 {
+        let a = bend(p) + turn(q - p, -p.z), w = a + (bend(q) - a) * (1 - k)
+        var u = unbend(w, near: -p.z)
+        if abs(u.x) > lim(u.d, u.x) + 0.5 { let v = unbend(w, near: mate(u.d, u.x)); if abs(v.x) < abs(u.x) { u = v } }
+        return V3(u.x, q.y, -u.d)
+    }
     /// Umkehrung von bend, gesucht in der Nähe von d
     func unbend(_ w: V3, near d0: Float) -> (x: Float, d: Float) {
         var d = d0, best = Float.greatestFiniteMagnitude

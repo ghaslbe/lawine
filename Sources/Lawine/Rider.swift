@@ -34,6 +34,10 @@ final class Rider {
     var course: Course
 
     var pos = V3(), prevPos = V3(), vel = V3()
+    private var prevQ = Quat(ix: 0, iy: 0, iz: 0, r: 1), snap = V3(), snapT: Float = 1
+    /// Gezeigte Lage zwischen zwei Rechenschritten; auf eine Stange gleitet die Figur weich, statt zu springen
+    func shown(_ al: Float) -> V3 { let u = 1 - smooth(0, 0.2, snapT); return simd_mix(prevPos, pos, V3(repeating: al)) + snap * u }
+    func shownQ(_ al: Float) -> Quat { simd_slerp(prevQ, q, al) }
     var heading: Float = 0
     var q = Quat(ix: 0, iy: 0, iz: 0, r: 1)
     var normal = UP
@@ -78,6 +82,11 @@ final class Rider {
         score = 0; comboPts = 0; comboCount = 0; meter = 0.25; uberReady = false; letters = 0
         crashes = 0; perfects = 0; freeBoost = 0; bestAir = 0; tricksLanded = 0; switchStance = false; events = []
     }
+    /// Nächste Etappe: neue Strecke, aber Punkte, Boost und Tempo bleiben
+    func enter(_ c: Course) {
+        let v = clamp(speed, 12, 32); bankCombo(); course = c; letters = 0; switchStance = false; lastCrash = -999; stuck = 0
+        place(d: 8, speed: v)
+    }
     func place(d: Float, speed: Float) {
         let x = course.center(d)
         pos = V3(x, course.terrain(x, d), -d); prevPos = pos
@@ -98,11 +107,11 @@ final class Rider {
     private func move(_ dt: Float, _ follow: Float = 1) {
         let sp = speed; if sp > 57 { let over: Float = (sp - 57) / sp, f: Float = 1 - over * min(1, 3 * dt); vel *= f }      // Ausreißer über 205 km/h einfangen
         let k = course.path.kappa(d); guard k != 0 else { pos += vel * dt; return }
-        let fwd = -vel.z * dt / max(0.35, 1 - k * pos.x)
+        let fwd = -vel.z * dt / max(course.pinch, 1 - k * pos.x)
         pos.x += vel.x * dt; pos.y += vel.y * dt; pos.z -= fwd; rotate(-k * fwd * follow)
     }
     private func rotate(_ a: Float) {
-        let r = Quat(angle: -a, axis: UP); heading += a; launchYaw += a; vel = r.act(vel); q = simd_normalize(r * q); normal = r.act(normal)
+        let r = Quat(angle: -a, axis: UP); heading += a; launchYaw += a; vel = r.act(vel); q = simd_normalize(r * q); prevQ = simd_normalize(r * prevQ); snap = r.act(snap); normal = r.act(normal)
     }
     /// Wechsel auf einen anderen Streckenteil (Querfeldein zwischen zwei Kehren)
     private(set) var warp = (n: 0, from: Float(0), to: Float(0), turn: Float(0))
@@ -110,16 +119,24 @@ final class Rider {
     private func crossOver(_ dt: Float) {
         let s: Float = pos.x < 0 ? -1 : 1, L = course.path.lim(d, s)
         guard L < Path.far, abs(pos.x) > L else { return }
+        if course.flow {      // das Gelände ist hier eine einzige Fläche: ein Stück über die Grenze, dann genau an derselben Stelle weiter, ohne Hin und Her
+            guard abs(pos.x) > L + 0.6 else { return }
+            let was = d, here = course.path.bend(pos), w = course.path.unbend(here, near: course.path.mate(d, s)), back = course.path.bend(V3(w.x, 0, -w.d))
+            guard abs(w.d - was) > 3, abs(w.x) < course.path.lim(w.d, w.x) + 0.3, simd_length(V2(back.x - here.x, back.z - here.z)) < 0.15 else { if abs(pos.x) > L + 4 { pos.x -= s * min(abs(pos.x) - L - 4, 10 * dt) }; return }
+            let a = course.path.theta(was) - course.path.theta(w.d); pos = V3(w.x, pos.y, -w.d); rotate(a); prevPos = pos - vel * dt
+            warp = (warp.n + 1, was, w.d, warp.turn + a); if w.d - was > 70 { events.append(.shortcut) }
+            return
+        }
         let was = d, w = course.path.unbend(course.path.bend(pos), near: course.path.mate(d, s))
         guard abs(w.d - was) > 12 else { pos.x = s * max(L - 0.2, abs(pos.x) - 22 * dt); return }      // Rand rückt näher: gleiten statt springen
         let L2 = course.path.lim(w.d, w.x) - 0.3, a = course.path.theta(was) - course.path.theta(w.d)
         pos = V3(clamp(w.x, -L2, L2), pos.y, -w.d); rotate(a); prevPos = pos - vel * dt
         if mode == .ground { pos.y = course.terrain(pos.x, d) }
-        warp = (warp.n + 1, was, w.d, a); if w.d - was > 70 { events.append(.shortcut) }
+        warp = (warp.n + 1, was, w.d, warp.turn + a); if w.d - was > 70 { events.append(.shortcut) }
     }
 
     func step(_ dt: Float, _ c: Controls) {
-        prevPos = pos
+        prevPos = pos; prevQ = q; snapT += dt
         steerS += (c.steer - steerS) * damp(9, dt)
         railCooldown = max(0, railCooldown - dt); scrapeT -= dt
         wobble = max(0, wobble - dt * 1.6)
@@ -192,7 +209,7 @@ final class Rider {
                 if course.path.lim(d, pos.x) >= Path.far { worldEdge(t, dt) }
                 // hängt man neben der Piste fest: erst anschieben, nur im Notfall zurücksetzen
                 stuck = t > 6 && speed < 4 ? stuck + dt : max(0, stuck - dt * 0.4)
-                if stuck > 5 { stuck = 0; if guided { place(d: d, speed: 12) } else if !resume() { place(d: d + 7, speed: 12) } } else if stuck > 1.5 && mode == .ground { heading = course.heading(d); vel += yawDir(heading) * 14 * dt }
+                if stuck > 5 { stuck = 0; if guided { place(d: d, speed: 12) } else if !resume() { place(d: d + 7, speed: 12) } } else if stuck > 1.5 && mode == .ground && !(course.flow && abs(steerS) > 0.2) { heading = course.heading(d); vel += yawDir(heading) * 14 * dt }
             }
         }
     }
@@ -207,7 +224,7 @@ final class Rider {
             let e = d + a, m = course.center(e)
             if course.nearCave(e, 8) || course.nearRiver(e, 20) || course.strait(e, 10) != nil { continue }
             let room = max(course.path.lim(e, pos.x) - 4, 0), x0 = clamp(pos.x, -room, room), toward: Float = x0 > m ? -1 : 1
-            for i in 0..<30 { let x = x0 + toward * Float(i) * 1.5
+            for i in 0..<30 { let x = x0 + toward * (course.flow ? Float((i + 1) / 2) * (i % 2 == 0 ? 1 : -1) : Float(i)) * 1.5      // auf dem offenen Berg zählt die nächste freie Stelle
                 if course.treeHit(V3(x, course.terrain(x, e), -e), 2.2) == nil { found = (x, e); break search } }
         }
         guard let (x, e) = found else { return false }
@@ -219,6 +236,16 @@ final class Rider {
     static func edge(_ c: Course) -> Float { lerp(58, 105, c.track.open) }
     private func worldEdge(_ t: Float, _ dt: Float) {
         let limit = Self.edge(course), k = smooth(limit - 22, limit, t)
+        if course.flow {      // offener Berg: nur das Hinausfahren wird gebremst, zurück zur Piste lenken geht immer
+            guard t > limit - 16 else { return }
+            let s: Float = pos.x > course.center(d) ? 1 : -1, ch = course.heading(d) - s * 0.25, g = smooth(limit - 16, limit + 10, t)
+            let f = yawDir(ch), out = V3(-f.z, 0, f.x) * s, vn = simd_dot(vel, out), sp = speed
+            if vn > 0 { vel -= out * vn * damp(7 * g, dt); if speed > 0.5 { vel *= min(sp / speed, 1.02) } }
+            if mode == .ground { let turn = wrapAngle(heading - ch); if turn * s > 0 { heading = ch + turn * (1 - damp(3 * g, dt)) } }
+            if mode == .ground && speed < 10 { vel += yawDir(heading) * 9 * dt }
+            if t > limit + 12 { pos.x -= s * min((t - limit - 12) * 2, 8) * dt }
+            return
+        }
         // weit draußen bremsen Buckel nicht bis zum Stillstand: sanfter Schub entlang der Strecke
         let push = smooth(limit - 42, limit - 14, t)
         if mode == .ground && speed < 15 && push > 0 { vel += yawDir(course.heading(d)) * 15 * push * dt }
@@ -255,7 +282,7 @@ final class Rider {
         ice += ((iceOn ? course.iceAt(pos.x, d) : 0) - ice) * damp(14, dt)
         let nd = align > -0.2 ? safeNorm(vd + (f - vd) * damp(lerp(3.6, 2.1, ice), dt), f) : vd
         sp -= sp * min(slip, 1) * 0.9 * dt
-        sp -= ((tuck > 0.5 ? 0.0032 : 0.0040) * (1 - 0.45 * ice) * (1 + 0.10 * powder) * sp * sp + 0.3) * dt
+        sp -= ((tuck > 0.5 ? 0.0032 : 0.0040) * (1 - 0.45 * ice) * (1 + 0.10 * powder) * (course.flow ? 0.78 : 1) * sp * sp + 0.3) * dt
         if sp < 50 { sp += 5.5 * ice * dt }
         if sp > 44 { sp -= (sp - 44) * 1.1 * dt }        // weiche Obergrenze um 170 km/h
         if c.pitch < -0.3 { sp -= 11 * dt }
@@ -286,8 +313,11 @@ final class Rider {
         let n = course.normal(pos.x, d, kicker: gr.kicker)
         let gap = pos.y - gr.h
         // Abheben, wenn der Boden schneller wegfällt, als Schwerkraft + Anpressen erlauben
-        if gap > 0.12 || simd_dot(vel, n) > (Self.g * n.y + 12) * dt {
+        // am offenen Berg klebt das Board über kleine Wellen hinweg, sonst hüpft die Figur ständig; Rampen und selbst abspringen bleiben
+        let smoothRide = course.flow && charge <= 0.05 && course.mounds(pos.x, d) < 0.05 && course.mounds(pos.x, d - 2) < 0.05
+        if gap > (smoothRide ? 0.3 : 0.12) || simd_dot(vel, n) > (Self.g * n.y + (smoothRide ? 34 : 12)) * dt {
             if charge > 0.05 { doJump() } else { startAir() }
+            if course.flow { tryRail() }      // auch im Moment des Abhebens darf keine Stange durchrutschen
             return
         }
         pos.y = gr.h
@@ -322,7 +352,7 @@ final class Rider {
         let h: Float = 0.08; defer { landing = V2(p.x, -p.z) }
         while t < 9 {
             v.y -= Self.airG(v.y) * h; t += h
-            let k = course.path.kappa(-p.z), fwd = -v.z * h / max(0.35, 1 - k * p.x)
+            let k = course.path.kappa(-p.z), fwd = -v.z * h / max(course.pinch, 1 - k * p.x)
             p += V3(v.x * h, v.y * h, -fwd)
             if k != 0 { let a = k * fwd * 0.3, c = cos(a), s = sin(a); v = V3(v.x * c + v.z * s, v.y, v.z * c - v.x * s) }
             if p.y <= (course.onRoof(p.x, -p.z, p.y) ? course.roofY(p.x, -p.z) : course.deck(p.x, -p.z) ?? course.terrain(p.x, -p.z)) { return t }
@@ -343,7 +373,7 @@ final class Rider {
             var c = course.center(ld), w = course.halfW(ld) - 4
             if let a = course.altCenter(ld), abs(lx - a) < abs(lx - c) { c = a; w = 3.5 }
             if course.nearRiver(ld, 14) { w = course.deckHalf(ld) - 1.5 }
-            let off = course.path.lim(ld, lx) < Path.far && abs(lx - c) > w + 24      // Absicht: hinüber zur nächsten Kehre
+            let off = course.path.lim(ld, lx) < Path.far && abs(lx - c) > w + 24 || course.flow && abs(lx - c) > w && course.cutZone(lx, ld)      // Absicht: hinüber zur nächsten Kehre
             let miss = off ? 0 : lx - clamp(lx, c - w, c + w)
             let lim: Float = course.flow ? (abs(miss) > 3 ? 30 : 14) : abs(miss) > 6 ? 17 : 9            // weit daneben: kräftiger zurückholen
             vel.x -= clamp(miss / max(tti, 0.4) * 1.6, -lim, lim) * dt
@@ -399,7 +429,7 @@ final class Rider {
 
     private func land(_ n: V3) {
         let up = q.act(UP)
-        let impact = -simd_dot(vel, n)
+        let impact = max(0, -simd_dot(vel, n))      // nie negativ: man kann den Hang auch im Steigen berühren
         bestAir = max(bestAir, airTime)
         let uberFail = uber > 0 && !uberReleasing && uberT < 0.75
         if simd_dot(up, n) < 0.3 || uberFail {
@@ -528,7 +558,7 @@ final class Rider {
                 on = on && along > 0.7 && dy > (own ? -0.45 : course.flow ? 0 : -0.1) && abs(off) < (own ? 1.25 : 0.5) + r.r && vel.y < dir.y * speed + 3 && q.act(UP).y >= 0.25 && !(uber > 0 && uberT < 0.75) }
             if !on {
                 let hop = hopped && mode == .air && airTime < 0.35 && !(r.log && dy < -0.7)      // gerade abgesprungen: zählt als Sprung aufs Rail
-                if !hop && abs(off) < r.r + 0.32 && dy < (mode == .air ? (r.log ? 0.04 : -0.12) : 0.1) { hitRail(off, prevPos.x - p.x, dir, r.r); return }
+                if !hop && abs(off) < r.r + 0.32 && dy < (mode == .air ? (r.log || course.flow ? 0.04 : -0.12) : 0.1) { hitRail(off, prevPos.x - p.x - (course.flow ? dir.x / dir.z * (prevPos.z - pos.z) : 0), dir, r.r, r.guide); return }
                 continue
             }
             if mode == .air {
@@ -540,7 +570,7 @@ final class Rider {
             switchStance = abs(y) > .pi / 2
             if switchStance { y = wrapAngle(y - .pi) }
             railYaw = y; mode = .rail; uber = 0; grab = 0; charge = 0; jumpHeld = false
-            pos = p; events.append(.railOn)
+            snap = pos - p; snapT = 0; prevPos = p; pos = p; events.append(.railOn)
             return
         }
     }
@@ -548,10 +578,11 @@ final class Rider {
     /// wer schnell und quer dagegenfährt, stürzt.
     static let railCrash: (speed: Float, sine: Float) = (7, 0.24)
     private var scrapeT: Float = 0
-    private func hitRail(_ off: Float, _ before: Float, _ dir: V3, _ rad: Float) {
+    private func hitRail(_ off: Float, _ before: Float, _ dir: V3, _ rad: Float, _ guide: Bool = false) {
         let s: Float = (abs(before) > 0.02 ? before : off) < 0 ? -1 : 1
         let f = safeNorm(V3(dir.x, 0, dir.z), dir), out = V3(-f.z, 0, f.x) * s, into = -simd_dot(vel, out)
-        if into > Self.railCrash.speed && into > Self.railCrash.sine * speed {
+        let behind = course.flow && abs(course.offTrack(pos.x, d) - course.fenceT) < 2.5 && (s > 0) == (pos.x > course.center(d))      // von außen an eine Pfeilwand: nur abgeleitet
+        if !behind && !guide && into > Self.railCrash.speed && into > Self.railCrash.sine * speed {
             vel.x = s * max(3, abs(vel.x) * 0.5); vel.z *= 0.75; pos.x += s * 0.25
             events.append(.clang); crash(); return
         }
@@ -647,6 +678,7 @@ final class Rider {
 
 /// Fährt selbst: für den Titelbildschirm und die Selbsttests.
 struct Autopilot {
+    mutating func forget() { choice = (0, -1); wait = 0; hit = 9; wasAir = false }
     static var force = 0          // nur für die Griff-Bilder
     var g = RNG(99), plan = 0, wasAir = false, useAlt = true, lane: Float = 0
     private var choice: (u: Float, rail: Int) = (0, -1), wait = 0, hit: Float = 9      // hit: Sekunden bis zum unvermeidbaren Kontakt

@@ -165,6 +165,7 @@ final class World {
     var tv: [TV] = [], ti: [UInt32] = []
     var chunks: [(d0: Float, d1: Float, start: Int, count: Int)] = []
     var statics = DrawList()
+    var torches: [V3] = [], floods: [(p: V3, foot: Float, a: Float)] = []      // nur nachts sichtbar
     var lamps: [V3] = [], chimneys: [V3] = [], fires: [V3] = []
     /// Rotoren der Windräder und Leuchtfeuer, werden je Bild bewegt
     var rotors: [(p: V3, r: Float, a: Float)] = [], beacons: [V3] = []
@@ -178,7 +179,7 @@ final class World {
 
     init(_ c: Course) {
         course = c
-        planGrand(); terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers(); wonders(); buildGrand(); festival()
+        planGrand(); terrain(); kickers(); caves(); mountains(); props(); buildings(); rivers(); wonders(); buildGrand(); festival(); placeNight()
         func small(_ i: Inst) -> Bool { let a = simd_length_squared(i.m.columns.0), b = simd_length_squared(i.m.columns.1); return max(a, b) < 0.16 && i.c.w < 3.5 || i.c.w > 9.5 && a < 0.16 }
         statics.l[Prim.ball.rawValue] = statics.l[Prim.sphere.rawValue].filter(small); statics.l[Prim.sphere.rawValue].removeAll(where: small)
         for i in statics.l.indices { statics.l[i].sort { $0.m.columns.3.z > $1.m.columns.3.z } }
@@ -542,7 +543,7 @@ final class World {
         }; d += 13; i += 1 }
     }
     private func arch(_ d: Float) {
-        let c = V3(course.center(d), course.terrain(course.center(d), d), -d), R = course.halfW(d) * 0.62
+        let x = d == L ? course.finishLine(d) ?? course.center(d) : course.center(d), c = V3(x, course.terrain(x, d), -d), R = x == course.center(d) ? course.halfW(d) * 0.62 : 9
         var prev: V3?
         for i in 0...24 {
             let a = Float(i) / 24 * .pi, p = c + V3(cos(a) * R, sin(a) * 7.8 - 0.4, 0)
@@ -661,16 +662,16 @@ final class World {
         }
         for (i, d) in course.gates.enumerated() where !themedGate(d) { neonGate(d, i) }
         fences(); lift()
-        arch(24); arch(L)
+        let exit = course.exitSide != 0; arch(24); arch(L); if exit { arch(course.exitD - 14) }
         // Start- und Zieldorf sowie einzelne Hütten
         for (d, s, t, z) in [(Float(44), Float(1), Float(9), V3(11, 6.2, 8)), (40, -1, 9, V3(8, 3.9, 6)), (66, -1, 10, V3(10, 6.2, 8)), (74, 1, 11, V3(8, 3.9, 7)), (102, -1, 11, V3(8, 3.9, 6)),
                              (660, 1, 11, V3(8, 3.9, 6)), (1290, -1, 12, V3(9, 6.2, 7)), (1700, 1, 11, V3(8, 3.9, 6)), (2170, -1, 11, V3(8, 3.9, 6)), (2560, 1, 12, V3(9, 6.2, 7)),
-                             (L - 50, 1, 10, V3(11, 6.2, 8)), (L - 30, -1, 10, V3(9, 6.2, 8)), (L + 20, 1, 10, V3(8, 3.9, 6)), (L + 40, -1, 10, V3(11, 6.2, 8)), (L + 80, 1, 10, V3(9, 6.2, 8))] where course.index < 4 || d < 150 || d > L - 60 { if course.sites.contains(where: { abs($0.d - d) < 16 && $0.side == s }) { continue }; hut(d, s, t, z) }
+                             (L - 50, 1, 10, V3(11, 6.2, 8)), (L - 30, -1, 10, V3(9, 6.2, 8)), (L + 20, 1, 10, V3(8, 3.9, 6)), (L + 40, -1, 10, V3(11, 6.2, 8)), (L + 80, 1, 10, V3(9, 6.2, 8))] where course.index < 4 && !(exit && d > L - 190) || d < 150 || d > L - 60 && !exit { if course.sites.contains(where: { abs($0.d - d) < 16 && $0.side == s }) { continue }; hut(d, s, t, z) }
         func crowd(_ a: Float, _ b: Float, _ n: Int) {
             for _ in 0..<n { let s: Float = g.next() < 0.5 ? -1 : 1; person(at(g.range(a, b), s, g.range(0.8, 4)), face: g.range(-0.5, 0.5) + .pi / 2) }
         }
-        groomer(118, -1, 9); groomer(L + 60, -1, 24); snowman(52, -1, 6.5); snowman(88, 1, 6); snowman(L - 12, 1, 6.5)
-        stall(30, -1, 7.5, V3(0.75, 0.08, 0.08)); stall(56, 1, 6.5, V3(0.05, 0.3, 0.65)); stall(82, -1, 7, V3(0.06, 0.42, 0.2)); stall(L - 14, -1, 7, V3(0.75, 0.08, 0.08)); stall(L + 6, 1, 7, V3(0.95, 0.5, 0.05))
+        groomer(118, -1, 9); if !exit { groomer(L + 60, -1, 24) }; snowman(52, -1, 6.5); snowman(88, 1, 6); if !exit { snowman(L - 12, 1, 6.5) }
+        stall(30, -1, 7.5, V3(0.75, 0.08, 0.08)); stall(56, 1, 6.5, V3(0.05, 0.3, 0.65)); stall(82, -1, 7, V3(0.06, 0.42, 0.2)); if !exit { stall(L - 14, -1, 7, V3(0.75, 0.08, 0.08)); stall(L + 6, 1, 7, V3(0.95, 0.5, 0.05)) }
         flags(14, 100); flags(L - 70, L + 60)
         crowd(12, 95, 90); crowd(L - 60, L + 80, 130)
         for k in course.kickers where k.h > 4.5 && !k.alt && !k.soft { if !course.nearRiver(k.d, 40) { crowd(k.d - 8, k.d + 14, 20) } }

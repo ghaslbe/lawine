@@ -40,8 +40,18 @@ final class Figure {
         return a + n * (x * len / L) + safeNorm(pole - n * simd_dot(pole, n), UP) * h
     }
 
-    func build(_ r: Rider, pos: V3, time: Float, dt: Float, detail: Float, into L: inout DrawList) {
-        let e = r.uberBlend, k = r.uber, t = r.uberT
+    private var armW: [Float] = [0, 0, 0], armS: [Float] = [0, 0, 0]      // Luft, Stange, Sturz
+    private var lookQ: Quat?, settle: Float = 1, turned: Float = 0, trick = 0, spinEnd: Float?
+    func build(_ r: Rider, pos: V3, q real: Quat, time: Float, dt: Float, detail: Float, into L: inout DrawList) {
+        // Trick merken, bis er ganz ausgeblendet ist; sonst blitzt am Ende eine fremde Haltung auf
+        if r.uber > 0 { trick = r.uber }
+        let e = r.uberBlend, k = trick, t = r.uberT
+        // Nach Landung oder Stange dreht sich die Figur weich in Fahrtrichtung, statt herumzuschnappen
+        settle = r.mode == .air || r.mode == .crash ? 0 : settle + dt
+        if let l = lookQ, turned != r.warp.turn { lookQ = simd_normalize(Quat(angle: turned - r.warp.turn, axis: UP) * l) }
+        turned = r.warp.turn
+        let quick: Float = r.mode == .air || r.mode == .crash ? 90 : lerp(13, 90, smooth(0.1, 0.7, settle))
+        let q = simd_slerp(lookQ ?? real, real, damp(quick, dt)); lookQ = q
         for i in 1...10 { gw[i] += ((r.mode == .air && r.uber == 0 && r.grab == i ? 1 : 0) - gw[i]) * damp(13, dt) }
         let gsum = gw.reduce(0, +), gb = min(1, gsum) * (1 - e)
         var want: Float = 0.28 + 0.4 * r.tuck * (r.mode == .ground ? 1 : 0) + 0.6 * r.charge
@@ -53,10 +63,10 @@ final class Figure {
         lean += (ltarget - lean) * damp(9, dt)
         let roll = Quat(angle: -lean, axis: V3(0, 0, 1))
         let com = UP * 0.85 * r.airBlend
-        let root = pos + com - r.q.act(com)
-        func W(_ p: V3) -> V3 { root + r.q.act(roll.act(p)) }
-        let rq = r.q * roll
-        let c = crouch, bob = r.mode == .ground ? sin(time * 17) * 0.012 * smooth(8, 35, r.speed) : 0
+        let root = pos + com - q.act(com)
+        func W(_ p: V3) -> V3 { root + q.act(roll.act(p)) }
+        let rq = q * roll
+        let c = crouch, bob = sin(time * 17) * 0.012 * smooth(8, 35, r.speed) * max(0, 1 - armS[0] - armS[1] - armS[2])
         let lift = 0.32 * gb
 
         // Board (löst sich bei Über-Tricks)
@@ -68,14 +78,19 @@ final class Figure {
         }
         let gq = bq
         if e > 0.01 {
-            var tp = V3(), tq = Quat(ix: 0, iy: 0, iz: 0, r: 1)
+            var tp = V3(), tq = Quat(ix: 0, iy: 0, iz: 0, r: 1), whirl: Float = 0
+            /// Kreiseln: beim Zurückholen läuft das Board bis zur nächsten vollen Runde aus
+            func round(_ a: Float) -> Float {
+                guard r.uberReleasing || r.uber == 0 else { spinEnd = nil; return a }
+                let z = spinEnd ?? 2 * .pi * (a / (2 * .pi)).rounded(); spinEnd = z; return z + (a - z) * e
+            }
             switch k {
-            case 1: tp = V3(0.05, 2.05, 0); tq = Quat(angle: t * 17, axis: UP)
+            case 1: tp = V3(0.05, 2.05, 0); whirl = round(t * 17)
             case 2: tp = V3(-0.45, 1.15, 0.1); tq = Quat(angle: 1.35, axis: V3(0, 0, 1))
-            case 3: tp = V3(cos(t * 9) * 0.85, 0.95, sin(t * 9) * 0.85); tq = Quat(angle: -t * 9 , axis: UP)
+            case 3: tp = V3(cos(t * 9) * 0.85, 0.95, sin(t * 9) * 0.85); whirl = round(-t * 9)
             default: tp = V3(0.05, 1.05, 0.5); tq = Quat(angle: 1.4, axis: V3(1, 0, 0)) * Quat(angle: 1.5, axis: V3(0, 0, 1))
             }
-            bp = simd_mix(bp, tp, V3(repeating: e)); bq = simd_slerp(bq, tq, e)
+            bp = simd_mix(bp, tp, V3(repeating: e)); bq = simd_slerp(bq, tq, e) * Quat(angle: whirl, axis: UP)
         }
         func B(_ p: V3) -> V3 { bp + bq.act(p) }
         let F = Loft(root: root, rot: rq, detail: detail)
@@ -98,9 +113,11 @@ final class Figure {
         let fb = V3(0, 0.06 + lift, 0); var foot = [fb + gq.act(V3(0.02, 0.07, -0.27)), fb + gq.act(V3(0.02, 0.07, 0.27))]
         let sway = r.steerS * 0.2
         var hand = [chest + V3(0.28, -0.12 + sway, -0.52), chest + V3(0.02, -0.02 - sway, 0.60)]
-        if r.mode == .air { hand[0] += V3(0, 0.16, 0); hand[1] += V3(-0.1, 0.26, 0) }
-        if r.mode == .rail { hand[0] += V3(-0.1, 0.22, -0.08); hand[1] += V3(0, 0.22, 0.08) }
-        if r.mode == .crash { let a = r.crashT * 11; hand[0] += V3(0, sin(a) * 0.4, 0); hand[1] += V3(0, cos(a) * 0.4, 0) }
+        // Arme gehen weich in jede Haltung über, sonst zucken sie bei jeder kleinen Welle
+        for (i, m) in [Mode.air, .rail, .crash].enumerated() { let to: Float = r.mode == m ? 1 : 0; armW[i] += (to - armW[i]) * damp(11, dt); armS[i] += (armW[i] - armS[i]) * damp(18, dt) }
+        hand[0] += V3(0, 0.16, 0) * armS[0]; hand[1] += V3(-0.1, 0.26, 0) * armS[0]
+        hand[0] += V3(-0.1, 0.22, -0.08) * armS[1]; hand[1] += V3(0, 0.22, 0.08) * armS[1]
+        if armS[2] > 0.001 { let a = r.crashT * 11; hand[0] += V3(0, sin(a) * 0.4, 0) * armS[2]; hand[1] += V3(0, cos(a) * 0.4, 0) * armS[2] }
         if gb > 0.01 {
             var acc = [V3(), V3()], grip: [Float] = [0, 0]
             for i in 1...10 where gw[i] > 0.001 {

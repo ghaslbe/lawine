@@ -111,14 +111,29 @@ final class HUD {
         defer { if g.demoMode { demo(g) }; if g.splash > 0 { splash(g) } }
         switch g.phase {
         case .title: title(g)
+        case _ where g.veil > 0.01 && g.phase == .race: NSColor(srgbRed: 0.94, green: 0.97, blue: 1, alpha: CGFloat(g.veil)).setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill(); racing(g)
         case .finished: race(g); results(g)
-        case .paused: race(g); text(tr("PAUSE", "PAUSED"), W / 2, 470, 110, align: 0.5); text(tr("Enter: weiter    R: zurück auf die Piste    M: Musik    N: nächstes Lied    Cmd+Q: beenden", "Enter: resume    R: back on track    M: music    N: next song    Cmd+Q: quit"), W / 2, 420, 24, cyan, align: 0.5, italic: false)
+        case .paused:
+            race(g); text(tr("PAUSE", "PAUSED"), W / 2, 500, 110, align: 0.5)
+            for (i, n) in [tr("WEITERFAHREN", "RESUME"), tr("NEU STARTEN", "RESTART"), tr("HAUPTMENÜ", "MAIN MENU")].enumerated() {
+                let on = i == g.pauseItem; text(on ? "›  \(n)  ‹" : n, W / 2, 420 - CGFloat(i) * 58, on ? 46 : 36, on ? orange : NSColor.white, align: 0.5)
+            }
+            text(tr("↑ ↓: wählen    Enter: bestätigen    Esc: weiter    M: Musik    N: nächstes Lied    Cmd+Q: beenden", "↑ ↓: choose    Enter: confirm    Esc: resume    M: music    N: next song    Cmd+Q: quit"), W / 2, 240, 22, cyan, align: 0.5, italic: false)
         case .countdown:
-            race(g); lowerThird(g.course.track.name.uppercased(), "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))", t: g.phaseT, until: 9)
+            race(g); lowerThird((g.tour?.name ?? g.course.track.name).uppercased(), g.tour != nil ? tr("ETAPPE", "STAGE") + " 1/\(g.tour!.legs.count)  ·  \(g.course.track.name.uppercased())" : "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))", t: g.phaseT, until: 9)
             let c = Int(ceil(g.count)); if c <= 3 && c > 0 { let u = Float(c) - g.count; slam("\(c)", W / 2, 440, 230, orange, t: u + 0.001, from: 2.6, alpha: 1 - out((u - 0.75) / 0.25) * (u > 0.75 ? 1 : 0)) }
-        case .race:
-            race(g); lowerThird(g.course.track.name.uppercased(), "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))", t: g.phaseT + 3.2, until: 4.4)
-            if g.clock < 1 { slam(tr("LOS!", "GO!"), W / 2, 450, 190, cyan, t: g.clock + 0.01, from: 2.4, alpha: CGFloat(clamp((1 - g.clock) * 3, 0, 1))) }
+        case .race: racing(g)
+        }
+    }
+    private func racing(_ g: Game) {
+        race(g)
+        let legs = g.tour?.legs.count ?? 0, info = "\(km(g.course.track)) KM  ·  \(g.mood.name.uppercased())  ·  \(tr("4 FAHRER", "4 RIDERS"))"
+        if g.stage > 0 { lowerThird(g.course.track.name.uppercased(), tr("ETAPPE", "STAGE") + " \(g.stage + 1)/\(legs)  ·  " + info, t: g.stageT, until: 4.4) }
+        else { lowerThird((g.tour?.name ?? g.course.track.name).uppercased(), legs > 0 ? tr("ETAPPE", "STAGE") + " 1/\(legs)  ·  \(g.course.track.name.uppercased())" : info, t: g.phaseT + 3.2, until: 4.4) }
+        if g.clock < 1 { slam(tr("LOS!", "GO!"), W / 2, 450, 190, cyan, t: g.clock + 0.01, from: 2.4, alpha: CGFloat(clamp((1 - g.clock) * 3, 0, 1))) }
+        if legs > 0 {      // Fortschritt über alle Etappen
+            for i in 0..<legs { slab(W / 2 - CGFloat(legs) * 38 + CGFloat(i) * 76, 886, 70, 9, i < g.stage ? orange : panel)
+                if i == g.stage { slab(W / 2 - CGFloat(legs) * 38 + CGFloat(i) * 76, 886, 70 * CGFloat(clamp(g.player.d / g.course.length, 0, 1)), 9, orange) } }
         }
     }
     private lazy var cover: CGImage? = {
@@ -137,7 +152,7 @@ final class HUD {
         NSGradient(starting: NSColor.black.withAlphaComponent(0.55), ending: .clear)!.draw(in: NSRect(x: 0, y: H - 380, width: W, height: 380), angle: -90)
         slam("LAWINE", W / 2, H - 235, 190, t: t - 0.7, from: 2.2)
         let r = out((t - 1.15) / 0.4); orange.setFill(); NSRect(x: W / 2 - 340 * r, y: H - 246, width: 680 * r, height: 7).fill()
-        text(tr("14 STRECKEN. EIN BERG, DER NICHT SCHLÄFT.", "14 TRACKS. ONE MOUNTAIN THAT NEVER SLEEPS."), W / 2, H - 298, 28, align: 0.5, alpha: out((t - 1.5) / 0.4))
+        text(tr("15 STRECKEN. EIN BERG, DER NICHT SCHLÄFT.", "15 TRACKS. ONE MOUNTAIN THAT NEVER SLEEPS."), W / 2, H - 298, 28, align: 0.5, alpha: out((t - 1.5) / 0.4))
         NSColor.black.withAlphaComponent(1 - out(t / 0.5)).setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
         ctx.endTransparencyLayer(); ctx.restoreGState()
     }
@@ -149,28 +164,31 @@ final class HUD {
         text(tr("Snowboarden. Nativ für den Mac.", "Snowboarding. Native on the Mac."), 90 - (1 - out((t - 0.85) / 0.35)) * 40, 620, 30, italic: false, alpha: out((t - 0.85) / 0.35))
         // Streckenwahl
         var y: CGFloat = 560; let row: CGFloat = 30
-        let shown = 8, first = max(0, min(g.trackIndex - 4, Track.all.count - shown))      // Liste rollt mit der Auswahl mit
+        let shown = 8, first = max(0, min(g.trackIndex - 4, Game.entries - shown))      // Liste rollt mit der Auswahl mit
         if first > 0 { text("▲", 366, y + 3, 15, cyan, align: 0.5, italic: false) }
-        for (n, trk) in Track.all.enumerated().dropFirst(first).prefix(shown) {
+        let menu = Track.all.map { (name: $0.name, info: $0.info, level: $0.level, length: $0.length, legs: 1) } + Tour.all.map { (name: $0.name, info: $0.info, level: $0.level, length: $0.length, legs: $0.legs.count) }
+        for (n, trk) in menu.enumerated().dropFirst(first).prefix(shown) {
             let i = n, sel = i == g.trackIndex, u = out((t - 1.0 - Float(i - first) * 0.08) / 0.3), grow = sel ? out(g.trackT / 0.22) : 0, h: CGFloat = sel ? row + 50 * grow : row, dx = -(1 - u) * 90 + 16 * grow
             y -= h
             slab(84 + dx, y, 560, h - 6, (sel ? NSColor(srgbRed: 0.05, green: 0.16, blue: 0.27, alpha: 0.9) : panel).withAlphaComponent((sel ? 0.92 : 0.6) * u))
             if sel { slab(78 + dx, y, 7, h - 6, orange) }
-            text(trk.name.uppercased(), 108 + dx + (h - row) * 0.15, y + h - 29 - 7 * grow, 19 + 9 * grow, sel ? orange : .white, alpha: u)
+            if trk.legs > 1 { slab(84 + dx, y, 5, h - 6, cyan.withAlphaComponent(u)) }
+            text((trk.legs > 1 ? "\(trk.legs)× " : "") + trk.name.uppercased(), 108 + dx + (h - row) * 0.15, y + h - 29 - 7 * grow, 19 + 9 * grow, sel ? orange : .white, alpha: u)
             text(String(repeating: "◆", count: trk.level) + String(repeating: "◇", count: 3 - trk.level), 640 + dx, y + h - 28, 16, cyan, align: 1, italic: false, alpha: u)
             if sel {
-                text("\(km(trk)) km  ·  \(trk.info)", 112 + dx, y + 27, 19, italic: false, alpha: grow * u)
+                text("\(dec(trk.length / 1000)) km  ·  \(trk.info)", 112 + dx, y + 27, 19, italic: false, alpha: grow * u)
                 text(g.loading ? tr("Strecke wird gebaut …", "Building track …") : tr("Bestzeit  ", "Best time  ") + (g.best.map(fmtTime) ?? "–"), 110 + dx, y + 5, 18, cyan, italic: false, alpha: grow * u)
             }
         }
-        if first + shown < Track.all.count { text("▼  \(Track.all.count - first - shown)", 366, y - 19, 15, cyan, align: 0.5, italic: false) }
+        if first + shown < Game.entries { text("▼  \(Game.entries - first - shown)", 366, y - 19, 15, cyan, align: 0.5, italic: false) }
         let a = out((t - 1.4) / 0.3)
         text(tr("LICHT", "LIGHT"), 90, y - 42, 19, cyan, alpha: a); text("‹", 166 - CGFloat(sin(g.time * 5)) * 3, y - 47, 30, cyan, alpha: a)
         letters(g.mood.name.uppercased(), 188, y - 46, 28, t: min(t - 1.4, g.moodT)); text("›", 206 + size(g.mood.name.uppercased(), 28) + CGFloat(sin(g.time * 5)) * 3, y - 47, 30, cyan, alpha: a)
         text(tr("MUSIK", "MUSIC"), 90, y - 78, 19, cyan, alpha: a)
         let nm = g.musicName.count > 30 ? g.musicName.prefix(29) + "…" : Substring(g.musicName)
-        letters(String(nm), 188, y - 81, 24, t: min(t - 1.4, g.musicT), step: 0.012); text(tr("T: wechseln", "T: change"), 206 + size(String(nm), 24), y - 77, 17, cyan, italic: false, alpha: a)
+        letters(String(nm), 188, y - 81, 24, t: min(t - 1.4, g.musicT), step: 0.012); text(tr("T: wechseln    X: Zufall an/aus", "T: change    X: shuffle on/off"), 206 + size(String(nm), 24), y - 77, 17, cyan, italic: false, alpha: a)
         text(tr("ENTER – STARTEN", "ENTER – START"), 90, y - 122, 34, orange, alpha: out((t - 1.6) / 0.3) * CGFloat(0.7 + 0.3 * sin(g.time * 4)))
+        text(g.pad == .nintendo ? tr("X – VORFÜHRUNG", "X – DEMO") : g.pad == .single ? tr("KNOPF OBEN – VORFÜHRUNG", "TOP BUTTON – DEMO") : g.pad != nil ? tr("DREIECK – VORFÜHRUNG", "TRIANGLE – DEMO") : tr("F – VORFÜHRUNG", "F – DEMO"), 470, y - 118, 24, cyan, alpha: out((t - 1.7) / 0.3))
         let sw = g.pad == .nintendo, one = g.pad == .single
         let kJump = sw ? "B" : one ? tr("Knopf unten", "Bottom button") : tr("Kreuz", "Cross"), kPause = sw || one ? "+ / −" : "Options"
         let pad = [("Stick", tr("Lenken, Hocke, Bremsen; in der Luft Spins und Flips. \(kJump): Sprung", "Steer, tuck, brake; spins and flips in the air. \(kJump): jump")),
@@ -201,6 +219,15 @@ final class HUD {
             slab(x, 786, 420, 34, panel); slab(x + 6, 791, max(8, 408 * (1 - k)), 24, col.withAlphaComponent(0.75 * pulse))
             text(tr("LAWINE", "AVALANCHE"), x + 20, 792, 20); text("\(Int(max(g.slide.gap, 0))) m", x + 400, 792, 20, align: 1)
         }
+        if g.guide.show > 0.02 {      // neben der Piste: Pfeil zurück zur Strecke
+            let a = CGFloat(g.guide.show), p = NSBezierPath(), pulse = 1 + 0.07 * CGFloat(sin(g.time * 7))
+            for (i, q) in [(0, 58), (50, 2), (20, 2), (20, -48), (-20, -48), (-20, 2), (-50, 2)].enumerated() { let v = NSPoint(x: CGFloat(q.0) * pulse, y: CGFloat(q.1) * pulse); if i == 0 { p.move(to: v) } else { p.line(to: v) } }
+            p.close(); p.lineJoinStyle = .round
+            var m = AffineTransform(translationByX: W / 2, byY: 690); m.rotate(byRadians: -CGFloat(g.guide.angle)); p.transform(using: m)
+            NSColor.black.withAlphaComponent(0.55 * a).setStroke(); p.lineWidth = 12; p.stroke(); orange.withAlphaComponent(a).setFill(); p.fill()
+            NSColor.white.withAlphaComponent(a).setStroke(); p.lineWidth = 3; p.stroke()
+            slab(W / 2 - 130, 590, 254, 36, NSColor.black.withAlphaComponent(0.45 * a)); text(tr("ZUR PISTE", "BACK TO THE RUN"), W / 2, 596, 26, align: 0.5, alpha: a)
+        }
         let gust = g.course.wind(g.course.time)
         if abs(gust) > 2 { let n = 1 + Int(abs(gust) / 3.4), s = String(repeating: gust > 0 ? "▶" : "◀", count: n); text(gust > 0 ? tr("BÖE  ", "GUST  ") + s : s + tr("  BÖE", "  GUST"), W / 2, 792, 26, r.mode == .air ? orange : cyan, align: 0.5, alpha: CGFloat(0.7 + 0.3 * sin(g.time * 11))) }
         // Streckenkarte: Start unten, Fahrtrichtung nach oben, damit rechts auch rechts ist
@@ -211,7 +238,7 @@ final class HUD {
         for (i, q) in pts.enumerated() { if i == 0 { line.move(to: map(q)) } else { line.line(to: map(q)) } }
         NSColor.black.withAlphaComponent(0.5).setStroke(); line.lineWidth = 11; line.stroke(); NSColor.white.withAlphaComponent(0.8).setStroke(); line.lineWidth = 3.5; line.stroke()
         let end = map(pts.last!); orange.setFill(); NSRect(x: end.x - 6, y: end.y - 6, width: 12, height: 12).fill()
-        for (i, q) in g.riders.enumerated().reversed() {
+        for (i, q) in g.riders.enumerated().reversed() where q.course === g.course {
             let c = outfits[i].coat, w = g.course.path.bend(V3(q.pos.x, 0, -clamp(q.d, 0, g.course.length))), m = map(V2(w.x, w.z)), s: CGFloat = i == 0 ? 9 : 6
             NSColor.white.setFill(); NSBezierPath(ovalIn: NSRect(x: m.x - s - 2, y: m.y - s - 2, width: 2 * s + 4, height: 2 * s + 4)).fill()
             NSColor(srgbRed: CGFloat(sqrt(c.x)), green: CGFloat(sqrt(c.y)), blue: CGFloat(sqrt(c.z)), alpha: 1).setFill(); NSBezierPath(ovalIn: NSRect(x: m.x - s, y: m.y - s, width: 2 * s, height: 2 * s)).fill()
@@ -286,6 +313,7 @@ final class HUD {
         cyan.setFill(); let lw = 520 * out((t - 0.55) / 0.4); NSRect(x: W / 2 + 20 - lw / 2, y: 545, width: lw, height: 4).fill()
         let rows = [(tr("Zeit", "Time"), fmtTime(g.clock) + (g.newRecord ? tr("  Rekord!", "  Record!") : "")), (tr("Punkte", "Score"), fmtNum(Int(Float(g.player.score) * Float(out((t - 0.9) / 1.0))))), ("Tricks", "\(g.player.tricksLanded)"),
                     (tr("Perfekte Landungen", "Perfect landings"), "\(g.player.perfects)"), (tr("Längster Flug", "Longest air"), dec(g.player.bestAir) + " s"), (tr("Stürze", "Crashes"), "\(g.player.crashes)")]
+        if g.splits.count > 1 { text(g.splits.enumerated().map { tr("Etappe", "Stage") + " \($0.offset + 1): " + fmtTime($0.element) }.joined(separator: "     "), W / 2, 206, 24, cyan, align: 0.5, alpha: out((t - 1.3) / 0.3)) }
         for (i, r) in rows.enumerated() {
             let y = 494 - CGFloat(i) * 40, u = out((t - 0.7 - Float(i) * 0.1) / 0.3)
             text(r.0, W / 2 - 230 - (1 - u) * 80, y, 27, cyan, alpha: u); text(r.1, W / 2 + 270 + (1 - u) * 80, y, 27, align: 1, alpha: u)

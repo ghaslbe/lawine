@@ -4,7 +4,7 @@ using namespace metal;
 struct Uniforms {
   float4x4 viewProj, lightVP, invViewProj;
   float4 cam, sunDir, sunCol, ambSky, ambGround, skyTop, skyHor, params, camRight, camUp, theme;
-  float4 lights[8];
+  float4 lights[20];
 };
 // params: Zeit, Nacht, Nebeldichte, Polarlicht
 struct TV { float4 p; float4 n; float4 c; float4 e; };
@@ -17,6 +17,10 @@ struct VO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; fl
 static float4 axis(float z, const device float4* B){ float f=clamp(-z+240.0,0.0,B[0].w-1.01); uint i=uint(f); return mix(B[i+1],B[i+2],f-float(i)); }
 static float3 rot(float3 v, float t){ float c=cos(t),s=sin(t); return float3(v.x*c-v.z*s,v.y,v.x*s+v.z*c); }
 static float3 bend(float3 p, const device float4* B, thread float& t){ float4 a=axis(p.z,B); t=a.z; return float3(a.x+cos(t)*p.x,p.y,a.y+sin(t)*p.x); }
+// Aufrechte, kleine Dinge (Bäume, Pfosten, Leute) stehen starr, nur Langes biegt sich mit der Strecke
+static float3 place(float4x4 m, float3 v, const device float4* B, thread float& t){ float3 p=(m*float4(v,1)).xyz, o=m[3].xyz;
+  if(length(m[1].xz)<.5*length(m[1].xyz)&&max(length(m[0].xyz),length(m[2].xyz))<6.0) return bend(o,B,t)+rot(p-o,t);
+  return bend(p,B,t); }
 static float h21(float2 p){ p=fract(p*float2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 static float vn(float2 p){ float2 i=floor(p),f=fract(p); f=f*f*(3-2*f);
   return mix(mix(h21(i),h21(i+float2(1,0)),f.x),mix(h21(i+float2(0,1)),h21(i+float2(1,1)),f.x),f.y); }
@@ -65,7 +69,8 @@ static float shadow(float4 sh, float3 n, depth2d<float> t, constant Uniforms& u)
   return mix(s0/9,1.0,smoothstep(.85,1.0,edge));
 }
 static float3 lamps(float3 w, float3 n, constant Uniforms& u){
-  float3 s=0; for(int i=0;i<8;i++){ if(u.lights[i].w<=0) continue; float3 d=u.lights[i].xyz-w; float r=dot(d,d);
+  float3 s=0; for(int i=0,m=int(u.theme.w+.5);i<m;i++){ if(u.lights[i].w<=0) continue; float3 d=u.lights[i].xyz-w; float r=dot(d,d);
+    if(u.lights[i].w>=100){ s+=float3(.80,.92,1.15)*(u.lights[i].w-100)*(.15+.85*saturate(dot(n,normalize(d))))/(1+r*.004+r*r*.0000045); continue; }
     s+=float3(1.0,.62,.28)*u.lights[i].w*(.25+.75*saturate(dot(n,normalize(d))))/(1+r*.035); } return s; }
 
 // Lava: dunkle Kruste treibt auf glühender Schmelze
@@ -135,7 +140,7 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   n=normalize(n-float3(g.x,0,g.y)*(t>0?.16:.07)*mix(.25,1.0,near));
   float groom=smoothstep(-.8,-2.5,t)*(1-u.theme.y);
   if(u.theme.y>.5){ float q=vn(xz*.13), q1=vn((xz+float2(.4,0))*.13), q2=vn((xz+float2(0,.4))*.13); n=normalize(n-float3(q1-q,0,q2-q)*1.3*mix(.3,1.0,near)); }
-  if(u.theme.z>6.5) groom=smoothstep(45.0,20.0,t);
+  if(u.theme.z>6.5) groom=.2*smoothstep(45.0,10.0,t);
   float ph=in.uv.x*24.0; float aa=1-smoothstep(.6,2.2,fwidth(ph));
   float patch=smoothstep(.38,.55,vn(xz*float2(.12,.03)));
   n=normalize(n+float3(cos(ph)*.17*groom*aa*patch,0,0));
@@ -148,7 +153,7 @@ fragment float4 terrainF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]],
   alb=mix(alb,rock,rk); float melt=0;
   float pn=smoothstep(.25,.62,vn(float2(in.uv.x*1.1,in.w.z*.09))*.6+vn(float2(in.uv.x*5,in.w.z*.35))*.4); if(TH==5&&in.c.g>in.c.b*1.6&&in.c.g>in.c.r*1.6){ melt=smoothstep(.0,.16,in.c.g*1.12-vn(xz*.11)*.55-vn(xz*.5)*.3-vn(xz*2.6)*.14)*(1-rk); } else if(TH==7){                          // orange Balken vor der Kante, blaue Schwünge in der Wand
     float A=in.c.a, q=in.lava; float3 pc=in.c.rgb/max(A,.001); bool lip=pc.r>pc.b&&pc.g>.3; float br=vn(xz*1.3), fine=lip?vn(float2(in.uv.x*.5,q*5)):vn(float2(in.uv.x*6,(xz.x+xz.y)*.12));
-    float f=lip?q/2.3:q*.62+.5*vn(xz*.05), on=lip?mix(.80,.30,saturate(q/17)):mix(.18,.80,saturate((q+9)/14)), w=fwidth(f)+.02, r=fract(f); float st=smoothstep(.0,w,r)*(1-smoothstep(on,on+w,r));
+    float f=lip?q/2.3:q*.62+.5*vn(xz*.05), on=lip?mix(.80,.30,saturate(q/17)):mix(.18,.80,saturate((q+9)/14)), w=fwidth(f)+.02, r=fract(f); float st=smoothstep(.0,w,r)*(1-smoothstep(on,on+w,r)); if(!lip){ float qw=fwidth(q)+.03; st=smoothstep(-1.4-qw,-1.4,q)*(1-smoothstep(.2,.2+qw,q)); }
     alb=mix(alb,pc*mix(.8,1.12,a),st*smoothstep(.22,.55,A+(br-.5)*.4)*(.62+.38*smoothstep(.2,.5,fine))*.9*(1-rk));
   } else alb=mix(alb,in.c.rgb/max(in.c.a,.001)*mix(.8,1.15,a),saturate(in.c.a)*pn*.85*(1-rk));
   if(melt>0){                                 // Frühlingswiese mit Halmen und Blumen
@@ -210,7 +215,7 @@ fragment float4 mountF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]]){
   return float4(mix(f,skyColor(normalize(float3(in.w.x-u.cam.x,40,in.w.z-u.cam.z)),u,false),smoothstep(-60.0,-330.0,in.c.x)),1);
 }
 vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
-  VO o; float4x4 m=I[k].m; float bt; float4 w=float4(bend((m*float4(float3(v[i].p),1)).xyz,B,bt),1);
+  VO o; float4x4 m=I[k].m; float bt; float4 w=float4(place(m,float3(v[i].p),B,bt),1);
   float3 s=float3(length_squared(m[0].xyz),length_squared(m[1].xyz),length_squared(m[2].xyz));
   float ca=I[k].c.a, fr=fract(ca), T=u.params.x; o.ice=h21(m[3].xz);
   if(fr>.03){ float near=smoothstep(75.0,18.0,length(w.xyz-u.cam.xyz)); w.y+=pow(abs(sin(T*(4.2+fr*5)+fr*40)),1.6)*(.05+.30*near); w.x+=sin(T*3.1+fr*60)*.05; }      // Publikum hüpft
@@ -219,7 +224,7 @@ vertex VO meshV(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v
   o.w=w.xyz; o.pos=u.viewProj*w; o.n=rot(float3x3(m[0].xyz,m[1].xyz,m[2].xyz)*(float3(v[i].n)/s),bt);
   o.uv=float2(length(float3(v[i].n)),v[i].p[1]); o.cave=v[i].p[ca>11.5?2:0]; o.c=I[k].c; o.sh=u.lightVP*w; return o; }
 vertex float4 meshS(uint i [[vertex_id]], uint k [[instance_id]], const device MV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device Inst* I [[buffer(2)]], const device float4* B [[buffer(3)]]){
-  float t; return u.lightVP*float4(bend((I[k].m*float4(float3(v[i].p),1)).xyz,B,t),1); }
+  float t; return u.lightVP*float4(place(I[k].m,float3(v[i].p),B,t),1); }
 fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 n=normalize(in.n), V=normalize(u.cam.xyz-in.w); float m=in.c.a; float3 alb=in.c.rgb;
   if(m>11.5){                                 // Pfeilwand: Leuchtpfeile laufen in Fahrtrichtung
@@ -263,8 +268,8 @@ fragment float4 meshF(VO in [[stage_in]], constant Uniforms& u [[buffer(1)]], de
 struct FV { float4 p,n,c,c2; };
 struct FO { float4 pos [[position]]; float3 w; float3 n; float2 uv; float4 c; float4 c2; float4 sh; float mat [[flat]]; };
 vertex FO figV(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){
-  FO o; float t; o.w=bend(v[i].p.xyz,B,t); o.pos=u.viewProj*float4(o.w,1); o.n=rot(v[i].n.xyz,t); o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.c2=v[i].c2; o.sh=u.lightVP*float4(o.w,1); o.mat=v[i].c.w; return o; }
-vertex float4 figS(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){ float t; return u.lightVP*float4(bend(v[i].p.xyz,B,t),1); }
+  FO o; o.w=v[i].p.xyz; o.pos=u.viewProj*float4(o.w,1); o.n=v[i].n.xyz; o.uv=float2(v[i].p.w,v[i].n.w); o.c=v[i].c; o.c2=v[i].c2; o.sh=u.lightVP*float4(o.w,1); o.mat=v[i].c.w; return o; }
+vertex float4 figS(uint i [[vertex_id]], const device FV* v [[buffer(0)]], constant Uniforms& u [[buffer(1)]], const device float4* B [[buffer(3)]]){ return u.lightVP*float4(v[i].p.xyz,1); }
 // Relief aus einer Höhenfunktion über Bildschirm-Ableitungen
 static float3 bump(float3 n, float3 w, float h){
   float3 a=dfdx(w), b=dfdy(w), r1=cross(b,n), r2=cross(n,a); float det=dot(a,r1);

@@ -20,7 +20,20 @@ final class Audio {
     private var chosen: URL?, musicDir: URL?, ownFiles: [URL] = []
     static let types = ["mp3", "m4a", "wav", "aiff", "aif", "flac"]
     private static var titles: [String: String] { ["musik1": "Big Beat", "musik2": "Punk Rock", "musik3": "Drum and Bass", "musik4": "Industrial Metal", "musik5": "Funk Hip-Hop", "musik6": "Electro House", "musik7": "Ska Punk", "musik8": tr("Orchester-Jagd", "Orchestral Chase"), "musik9": tr("Spuk-Beats", "Haunted Beats"), "musik10": tr("Koto-Bass", "Koto Bass"), "musik11": "Bubblegum Pop", "menue": tr("Menü-Groove", "Menu Groove")] }
+    /// Zufallsmusik: bei jeder Fahrt ein anderes Lied, auch aus dem Ordner mp3; erst wenn alle dran waren, geht es von vorn los
+    var shuffle = UserDefaults.standard.object(forKey: "zufall") as? Bool ?? (UserDefaults.standard.string(forKey: "musik") == nil) { didSet { UserDefaults.standard.set(shuffle, forKey: "zufall") } }
+    private var bag: [URL] = [], lastDrawn: URL?
+    func draw() -> URL? {
+        rescan(); bag.removeAll { !files.contains($0) }
+        if bag.isEmpty { bag = files.shuffled(); if bag.count > 1 && bag.last == lastDrawn { bag.swapAt(0, bag.count - 1) } }
+        lastDrawn = bag.popLast(); return lastDrawn
+    }
+    func toggleShuffle() {
+        shuffle.toggle(); if shuffle { chosen = nil; UserDefaults.standard.removeObject(forKey: "musik"); if !music { music = true } }
+        if inMenu || shuffle { inMenu ? playCurrent() : play(draw()) }
+    }
     var musicName: String {
+        if shuffle { return tr("Zufall · \(files.count) Lieder", "Shuffle · \(files.count) songs") }
         guard let c = chosen else { return tr("Automatischer Mix", "Automatic mix") }
         let n = c.deletingPathExtension().lastPathComponent
         return ownFiles.contains(c) || c == menuFile ? (Self.titles[n] ?? n) : n
@@ -35,7 +48,7 @@ final class Audio {
         rescan()
         let all: [URL?] = [nil] + files.map { $0 } + (menuFile.map { [$0] } ?? [])
         let i = all.firstIndex { $0 == chosen } ?? 0
-        chosen = all[(i + step + all.count) % all.count]
+        if shuffle { shuffle = false } else { chosen = all[(i + step + all.count) % all.count] }
         UserDefaults.standard.set(chosen?.lastPathComponent, forKey: "musik")
         if !music { music = true }
         playCurrent()
@@ -85,7 +98,7 @@ final class Audio {
         let own = list(audioDir, ["m4a"])
         menuFile = own.first { $0.lastPathComponent.hasPrefix("menue") }
         ownFiles = own.filter { $0 != menuFile }; rescan()
-        if let n = UserDefaults.standard.string(forKey: "musik") { chosen = (files + (menuFile.map { [$0] } ?? [])).first { $0.lastPathComponent == n } }
+        if !shuffle, let n = UserDefaults.standard.string(forKey: "musik") { chosen = (files + (menuFile.map { [$0] } ?? [])).first { $0.lastPathComponent == n } }
         engine.connect(player, to: eq, format: fmt); engine.connect(eq, to: engine.mainMixerNode, format: fmt)
         for u in list(audioDir, ["wav"]) {
             guard let f = try? AVAudioFile(forReading: u), f.processingFormat == shotFormat, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { print("Klang nicht lesbar:", u.lastPathComponent); continue }
@@ -126,7 +139,7 @@ final class Audio {
         player.play()
     }
     var status: String { "Engine \(engine.isRunning), Musik \(player.isPlaying), Auswahl: \(musicName), spielt: \(playing?.lastPathComponent ?? "-")" }
-    func nextTrack() { guard !files.isEmpty else { return }; chosen = nil; track = (track + 1) % files.count; play(files[track]) }
+    func nextTrack() { guard !files.isEmpty else { return }; if shuffle { play(draw()); return }; chosen = nil; track = (track + 1) % files.count; play(files[track]) }
     private func shot(_ n: String, _ vol: Float, rate: Float = 1) -> Bool {
         guard running, let b = shots[n] else { return false }
         let p = pool[poolNext]; poolNext = (poolNext + 1) % pool.count
@@ -222,7 +235,7 @@ final class Audio {
         _ = ramp("wasser", live ? q * river * river * 1.5 : 0, 0.08); _ = ramp("pulver", glide * r.powder * 0.8)
         let th = g.course.track.theme, amb: Float = live ? q * (1 - 0.6 * g.cave) : 0
         _ = ramp("lawine", live && g.slide.fade > 0 ? g.slide.fade * (0.3 + 1.1 * smooth(95, 8, g.slide.gap)) : 0, 0.08)
-        _ = ramp("sturm", th == .storm ? amb * (0.3 + 0.07 * abs(g.course.wind(g.course.time))) : 0, 0.06); _ = ramp("spuk", th == .mine ? (live ? q * 0.6 : 0) : 0, 0.05)
+        _ = ramp("sturm", th == .storm ? amb * (0.3 + 0.07 * abs(g.course.wind(g.course.time))) : amb * 0.3 * g.weather.y, 0.06); _ = ramp("spuk", th == .mine ? (live ? q * 0.6 : 0) : 0, 0.05)
         _ = ramp("fruehling", th == .blossom ? amb * 0.55 : 0, 0.05); _ = ramp("meer", g.course.strait(r.d, 60) != nil ? amb * 0.7 : 0, 0.05)
         if r.wet > 0.4 { _ = ramp("wasser", q * 0.9, 0.5) }
         if live, let k = g.course.carts.first(where: { $0.d > r.d && $0.d - r.d < 60 }), k.d != lastCart { lastCart = k.d; if g.phase == .race { event(.cart) } }
@@ -234,7 +247,7 @@ final class Audio {
         _ = ramp("crowd", g.phase == .paused ? 0 : (g.phase == .title ? 0.12 : 1) * min(1, near + crowdLevel) * 0.45, 0.06)
         if (g.phase == .title) != inMenu && g.phase != .paused {
             inMenu = g.phase == .title
-            if !inMenu, chosen == nil, let n = g.course.track.song, let f = ownFiles.first(where: { $0.deletingPathExtension().lastPathComponent == n }) { play(f) } else { playCurrent() }      // Welten mit eigenem Lied
+            if !inMenu, shuffle { play(draw()) } else if !inMenu, chosen == nil, let n = g.course.track.song, let f = ownFiles.first(where: { $0.deletingPathExtension().lastPathComponent == n }) { play(f) } else { playCurrent() }      // Welten mit eigenem Lied
             if inMenu && !files.isEmpty { track = (track + 1) % files.count }      // nächstes Rennen, nächstes Lied
         }
         // In langen Flügen wird die Musik dumpf und öffnet sich bei der Landung
