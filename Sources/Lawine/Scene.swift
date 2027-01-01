@@ -501,16 +501,42 @@ final class World {
     /// Pistenraupe mit Räumschild und Fräse
     private func groomer(_ d: Float, _ side: Float, _ t: Float) {
         let p = at(d, side, t), q = Quat(angle: side * 0.5, axis: UP)
-        func b(_ o: V3, _ sz: V3, _ c: V3, _ m: Float = 1, _ r: Quat = Quat(ix: 0, iy: 0, iz: 0, r: 1)) { statics.add(.box, trs(p + q.act(o), q * r, sz), c, m) }
+        let kit = Kit(w: self, p: p, q: q)
         let red = V3(0.72, 0.06, 0.05), blk = V3(0.035, 0.035, 0.04)
         for s in [Float(-1), 1] {
-            b(V3(s * 1.45, 0.55, 0), V3(1.15, 0.9, 4.6), blk); for k in 0..<12 { b(V3(s * 1.45, 1.03, Float(k) * 0.4 - 2.2), V3(1.2, 0.07, 0.12), V3(repeating: 0.45)) }
-            for k in 0..<5 { let c = p + q.act(V3(s * 2.0, 0.55, Float(k) * 0.9 - 1.8)); statics.limb(c, c + q.act(V3(s * 0.08, 0, 0)), 0.36, V3(0.5, 0.5, 0.52)) }
-            b(V3(s * 0.75, 2.85, -1.75), V3(0.3, 0.2, 0.12), V3(1.6, 1.4, 1.0), 3)
+            kit.box(V3(s * 1.45, 0.55, 0), V3(1.15, 0.9, 4.6), blk); for k in 0..<12 { kit.box(V3(s * 1.45, 1.03, Float(k) * 0.4 - 2.2), V3(1.2, 0.07, 0.12), V3(repeating: 0.45)) }
+            for k in 0..<5 { let c = p + q.act(V3(s * 2.0, 0.55, Float(k) * 0.9 - 1.8)); statics.limb(c, c + q.act(V3(s * 0.08, 0, 0)), 0.36, V3(0.5, 0.5, 0.52), caps: false) }
+            kit.box(V3(s * 0.75, 2.85, -1.75), V3(0.3, 0.2, 0.12), V3(1.6, 1.4, 1.0), 3)
         }
-        b(V3(0, 1.25, 0.2), V3(2.3, 0.8, 4.2), red, 2); b(V3(0, 2.1, -0.7), V3(2.1, 1.2, 1.9), V3(0.05, 0.08, 0.11), 4); b(V3(0, 2.75, -0.65), V3(2.3, 0.16, 2.2), red, 2)
-        for x in [Float(-1.05), 1.05] { for z in [Float(-1.65), 0.25] { b(V3(x, 2.1, z), V3(0.1, 1.2, 0.1), red) } }
-        b(V3(0, 0.75, -3.4), V3(4.6, 1.15, 0.16), V3(0.85, 0.6, 0.05), 1, Quat(angle: 0.2, axis: V3(1, 0, 0))); b(V3(0, 0.45, 3.1), V3(4.4, 0.6, 0.8), blk, 2); b(V3(0, 2.98, -0.2), V3(0.25, 0.22, 0.25), V3(1.7, 0.7, 0.05), 3)
+        kit.box(V3(0, 1.25, 0.2), V3(2.3, 0.8, 4.2), red, 2); kit.box(V3(0, 2.1, -0.7), V3(2.1, 1.2, 1.9), V3(0.05, 0.08, 0.11), 4); kit.box(V3(0, 2.75, -0.65), V3(2.3, 0.16, 2.2), red, 2)
+        for x in [Float(-1.05), 1.05] { for z in [Float(-1.65), 0.25] { kit.box(V3(x, 2.1, z), V3(0.1, 1.2, 0.1), red) } }
+        kit.box(V3(0, 0.75, -3.4), V3(4.6, 1.15, 0.16), V3(0.85, 0.6, 0.05), 1, Quat(angle: 0.2, axis: V3(1, 0, 0))); kit.box(V3(0, 0.45, 3.1), V3(4.4, 0.6, 0.8), blk, 2); kit.box(V3(0, 2.98, -0.2), V3(0.25, 0.22, 0.25), V3(1.7, 0.7, 0.05), 3)
+
+        // Hydraulik, Rückleuchten und die gezahnte Fräse auf der Bergseite.
+        let steel = V3(0.48, 0.52, 0.57), yellow = V3(0.96, 0.61, 0.04)
+        for side in [Float(-1), 1] {
+            kit.bar(V3(side * 0.66, 0.65, -1.7), V3(side * 1.48, 0.68, -3.35), 0.13, blk)
+            kit.bar(V3(side * 0.62, 1.36, -1.86), V3(side * 1.48, 0.7, -3.35), 0.08, steel)
+            kit.bar(V3(side * 0.65, 1.3, 1.7), V3(side * 1.3, 0.52, 3.1), 0.12, steel)
+            kit.box(V3(side * 0.86, 1.38, 2.32), V3(0.42, 0.22, 0.1), V3(1.7, 0.04, 0.02), 3)
+            kit.box(V3(side * 1.46, 2.37, -1.38), V3(0.16, 0.46, 0.28), blk)
+            kit.bar(V3(side * 1.05, 2.61, -1.4), V3(side * 1.46, 2.56, -1.4), 0.05, blk)
+            for i in 0..<5 {
+                let hub = V3(side * 2.08, 0.55, Float(i) * 0.9 - 1.8)
+                kit.bar(hub, hub + V3(side * 0.08, 0, 0), 0.16, red)
+            }
+        }
+        kit.box(V3(0, 0.78, 3.1), V3(4.5, 0.13, 0.86), red)
+        for i in -9...9 {
+            kit.box(V3(Float(i) * 0.23, 0.23, 3.54), V3(0.105, 0.31, 0.18), steel)
+        }
+        kit.box(V3(0, 1.67, 1.27), V3(1.72, 0.09, 1.42), blk)
+        for i in 0..<6 {
+            kit.box(V3(0, 1.74, 0.7 + Float(i) * 0.22), V3(1.57, 0.06, 0.09), steel)
+        }
+        kit.box(V3(0, 2.86, -0.65), V3(2.2, 0.1, 2.08), Self.snow, 6)
+        kit.box(V3(0, 1.31, -3.29), V3(4.68, 0.12, 0.23), yellow)
+        kit.box(V3(0, 0.19, -3.52), V3(4.68, 0.18, 0.22), steel)
     }
     /// Marktstand mit gestreiftem Dach
     private func stall(_ d: Float, _ side: Float, _ t: Float, _ c: V3) {
@@ -578,6 +604,33 @@ final class World {
             if let e = r.pts.last { statics.limb(e - UP * 1.5, e + UP * 0.1, 0.08, V3(0.5, 0.52, 0.56), 1, caps: true) }
         }
     }
+    private func gondola(_ k: Kit, color: V3, index: Int) {
+        let steel = V3(0.12, 0.14, 0.17), glass = V3(0.10, 0.19, 0.28)
+        k.box(V3.zero, V3(0.36, 0.22, 0.54), steel)
+        k.box(V3(0, -0.7, 0), V3(0.16, 1.4, 0.16), steel)
+        for side in [Float(-1), 1] {
+            k.bar(V3(0, -0.65, 0), V3(0, -1.65, side * 0.86), 0.08, steel)
+        }
+        k.box(V3(0, -1.75, 0), V3(2.08, 0.26, 2.68), color)
+        k.put(.sphere, V3(0, -1.63, 0), V3(1.03, 0.22, 1.32), Self.snow, 6)
+        k.box(V3(0, -2.46, 0), V3(1.88, 1.22, 2.46), glass, 4)
+        k.box(V3(0, -3.37, 0), V3(1.96, 0.75, 2.54), color, 2)
+        k.box(V3(0, -3.04, 0), V3(1.99, 0.12, 2.57), Self.snow)
+        k.box(V3(0, -3.8, 0), V3(1.84, 0.16, 2.42), steel)
+        for side in [Float(-1), 1] {
+            for end in [Float(-1), 1] {
+                k.box(V3(side * 0.92, -2.45, end * 1.21), V3(0.13, 1.18, 0.13), color)
+            }
+            k.box(V3(side * 0.95, -2.78, 0), V3(0.09, 1.84, 0.08), steel)
+            k.box(V3(0, -1.92, side * 1.25), V3(1.42, 0.1, 0.08), V3(1, 0.81, 0.43), 3)
+            k.box(V3(side * 1.07, -3.62, 0), V3(0.24, 0.26, 1.55), steel)
+            for j in 0..<3 {
+                let ski = Self.coats[(index + j * 2 + 3) % Self.coats.count]
+                k.box(V3(side * 1.08, -2.92, Float(j - 1) * 0.5), V3(0.08, 1.5, 0.15), ski)
+            }
+        }
+    }
+
     /// Seilbahn neben der Strecke
     private func lift() {
         let s: Float = course.index % 2 == 0 ? -1 : 1
@@ -592,6 +645,10 @@ final class World {
             statics.limb(V3(x, y - 2, -d), V3(x, y + 1.2, -d), 0.85, V3(0.42, 0.41, 0.40), 2)
             for k in 0..<Int((t.y - y) / 0.6) { statics.add(.box, trs(V3(x, y + 1.4 + Float(k) * 0.6, -d + 0.52), Quat(angle: 0, axis: UP), V3(0.5, 0.05, 0.06)), V3(0.6, 0.5, 0.08)) }      // Leiter
             for sd in [Float(-1), 1] {
+                let mast = Kit(w: self, p: t, q: Self.one)
+                mast.box(V3(sd * 0.26, (y - t.y) / 2, 0.52), V3(0.07, t.y - y, 0.08), V3(0.72, 0.5, 0.08))
+                mast.box(V3(sd * 3.3, -0.67, 0), V3(0.32, 0.19, 2.2), V3(0.28, 0.32, 0.36))
+                mast.put(.sphere, V3(sd * 3.3, 0.36, 0), V3(repeating: 0.18), V3(1.8, 0.08, 0.03), 3)
                 statics.limb(t - UP * 2.2, t + V3(sd * 2.6, -0.1, 0), 0.1, V3(0.20, 0.24, 0.30), 1, caps: false)
                 for k in 0..<4 { let w = t + V3(sd * 3.3, -0.42, (Float(k) - 1.5) * 0.5); statics.limb(w - V3(0.07, 0, 0), w + V3(0.07, 0, 0), 0.2, V3(0.05, 0.05, 0.06)) }     // Rollen
             }
@@ -600,14 +657,10 @@ final class World {
                 let b = e[k]; func at(_ f: Float) -> V3 { let sag: Float = 8.8 * f * (1 - f), on: V3 = a + (b - a) * f; return on - UP * sag }
                 for n in 0..<8 { statics.limb(at(Float(n) / 8), at(Float(n + 1) / 8), 0.05, V3(0.06, 0.06, 0.07), 1, caps: false) }
                 let f: Float = k == 0 ? 0.35 : 0.7, h = at(f), col = Self.coats[(i * 2 + k) % 7]
-                statics.limb(h, h - UP * 1.6, 0.05, V3(0.1, 0.1, 0.1), 1, caps: false)
-                statics.add(.box, trs(h - UP * 2.8, Quat(angle: 0, axis: UP), V3(1.9, 2.1, 2.5)), col, 2)
-                statics.add(.box, trs(h - UP * 2.5, Quat(angle: 0, axis: UP), V3(1.96, 0.9, 2.2)), V3(0.10, 0.16, 0.22), 4)
-                statics.add(.box, trs(h - UP * 2.5, Quat(angle: 0, axis: UP), V3(1.6, 0.9, 2.56)), V3(0.10, 0.16, 0.22), 4)
-                for (u, v) in [(Float(-1), Float(-1)), (-1, 1), (1, -1), (1, 1)] { statics.add(.box, trs(h + V3(u * 0.93, -2.5, v * 1.23), Quat(angle: 0, axis: UP), V3(0.13, 1.0, 0.13)), col * 0.7) }
-                statics.add(.sphere, trs(h - UP * 1.75, Quat(angle: 0, axis: UP), V3(1.0, 0.32, 1.3)), V3(0.92, 0.95, 1), 6)
-                statics.add(.box, trs(h - UP * 1.72, Quat(angle: 0, axis: UP), V3(0.12, 0.3, 1.6)), V3(0.12, 0.12, 0.14))
-                for u in [Float(-1), 1] { for v in [Float(-0.5), 0, 0.5] { statics.add(.box, trs(h + V3(u * 1.03, -3.0, v), Quat(angle: 0, axis: UP), V3(0.05, 1.5, 0.12)), Self.coats[(i + Int(v * 4) + 5) % 7]) } }
+                // Die Kabine bleibt lotrecht und folgt der Seilrichtung im Grundriss.
+                let yaw = atan2(b.x - a.x, b.z - a.z)
+                let cabin = Kit(w: self, p: h, q: Quat(angle: yaw, axis: UP))
+                gondola(cabin, color: col, index: i)
             }
             prev = e; d += 88; i += 1
         }

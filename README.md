@@ -101,8 +101,39 @@ Nintendo Switch controllers (Pro Controller or a pair of Joy-Cons) use the same 
 | `Tour` | Long races: stages, weather, exits |
 | `Game`, `HUD`, `Audio`, `Language` | Game flow, interface, sound, texts |
 
-Tests, run with `Lawine.app/Contents/MacOS/Lawine`:
+### Rider details
 
+Each rider wears a different emblem on the back of their jacket. Look for mountain peaks on the player, a lightning bolt on Flint, a star on Ronja and a fir tree on Bruno. The same marks appear on the board tips and underneath the boards during jumps.
+
+[`Figure.swift`](Sources/Lawine/Figure.swift) pairs each outfit with an `Emblem` and models the goggle buckles and curved mouth. [`Loft.swift`](Sources/Lawine/Loft.swift) passes the emblem and fabric type to [`Shaders.swift`](Sources/Lawine/Shaders.swift), where `riderMark()` draws the shapes in surface coordinates so they follow the fabric through turns and tricks.
+
+### Buildings along the piste
+
+[`Course.placeSites()`](Sources/Lawine/Course.swift) uses the track theme and seed to choose building types and positions. [`World.buildings()`](Sources/Lawine/Buildings.swift) builds the scenery once when the track loads. Its `Kit` works in local coordinates with the ground at `y = 0` and positive `z` facing the piste.
+
+| Function in `Buildings.swift` | Details to look for |
+|---|---|
+| `tower()` | Snowy balconies with neon rails alternate between the two sides. |
+| `temple()` | Glowing stair edges lead up to gold capitals and a band of diamonds under the roof. |
+| `igloo()` | Icicles hang from an arch of ice blocks beside a capped lantern. |
+| `station()` | Yellow handrails flank the steps to the airlock. |
+| `keep()` | Stone brackets support the battlements above an arched wooden gate. |
+| `chapel()` | Three illuminated clock faces show 10:10 above a stone portal. |
+| `viaduct()` | A row of lanterns marks the piers above the curved stone arches. |
+
+`Kit.arch()` places individual blocks around a semicircle. The igloo uses it directly, while the keep and chapel share `Kit.portal()`, which adds double doors and iron hinges. Mountain huts are built separately in [`Scene.swift`](Sources/Lawine/Scene.swift).
+
+### Cable cars and parked vehicles
+
+These models are part of the static scenery. In [`Scene.swift`](Sources/Lawine/Scene.swift), `lift()` places the pylons and cables. Each `gondola()` hangs upright and faces along its cable span, with a forked hanger, snow on the roof and skis in exterior racks. Look for red lights above the pulley assemblies.
+
+The first `groomer()` sits on the left about 118 metres from the start. Its hydraulic arms connect the plough to the chassis. From uphill you can see the rear lights, engine grille and toothed tiller. On Twin Serpent, [`viaduct()`](Sources/Lawine/Buildings.swift) builds the train with a raised cab, brass steam dome, couplers and lit carriage doors.
+
+### Tests
+
+Run with `Lawine.app/Contents/MacOS/Lawine`:
+
+- `--shots /tmp --track 0 --at 2 --closeup 0` renders four views of the player. Use `--closeup 1`, `2` or `3` for the other riders.
 - `--selftest --track 0-17`: the autopilot rides a full race (15 to 17 are the long races)
 - `--tourtest --track 15-17`: exits, stage changes and restarts in the long races
 - `--jittertest --track 0-17`: finds sudden jumps of camera and rider
@@ -137,6 +168,14 @@ Inspired by the arcade snowboarding games of the early 2000s. This is an indepen
 Wie das Spiel entstanden ist: [Blogbeitrag](https://www.guentherhaslbeck.de/snowboard-spiel-fuer-den-mac-mit-claude-code-gebaut/)
 
 Fünfzehn Strecken mit echten Kurven und 180°-Kehren, offene Hänge zum Abkürzen, ein Vulkan mit Lavahöhlen, Tiefschnee mit bleibenden Spuren, Flüsse mit Wasserfall und Brücke, Eishöhlen, eine Neonstadt, dreizehn Lichtstimmungen und elf Lieder. Dazu eine Lawine, die dich den Hang hinunterjagt, eine Geistermine mit fahrenden Loren, Eisschollen mit Schiffswrack und Wal, ein Gewitter mit Böen und Blitzen, ein Kirschblütental, in dem der Schnee schmilzt, und ein Zuckerberg mit federndem Wackelpudding. Am Rand stehen Berghotels, Burgen und jubelnde Zuschauer, auf manchen Strecken gibt es Feuerwerk.
+
+**Fahrer.** Auf deiner Jacke trägst du zwei Berggipfel. Flint erkennst du am Blitz, Ronja am Stern und Bruno an der Tanne. Diese Zeichen findest du auch an den Boardenden und bei Sprüngen auf der Unterseite. In der Nahansicht siehst du die Schnallen am Brillenband, gerötete Wangen, Kontrastnähte und doppelte Streifen an den Ärmelbündchen.
+
+**Gebäude am Pistenrand.** Im Neonpark leuchten die Geländer der verschneiten Balkone. Am Feuertempel führen glühende Treppenränder zu goldenen Säulenkapitellen. Auf dem Gletscher hängen Eiszapfen über den Iglueingängen, und gelbe Handläufe führen zur Schleuse der Forschungsstation. Die Wehrtürme tragen Schnee auf den Zinnen. Die Kapellenuhr zeigt auf drei Seiten zehn nach zehn. An den Viadukten markieren Laternen die Pfeiler über den Steinbögen.
+
+[`Course.swift`](Sources/Lawine/Course.swift) legt die Standorte fest. [`Buildings.swift`](Sources/Lawine/Buildings.swift) setzt die Bauwerke beim Laden der Strecke aus einfachen 3D-Formen zusammen. So entsteht aus demselben Rundbogen je nach Material ein Iglueingang oder ein Steinportal mit hölzerner Doppeltür.
+
+**Seilbahn und Fahrzeuge.** Die Gondeln richten sich entlang der Seile aus. Außen stecken bunte Ski in Halterungen, auf den Masten leuchten rote Positionslichter. Etwa 118 Meter nach dem Start steht links die erste Pistenraupe. Von oben sieht man die Rückleuchten und die Zähne der Heckfräse, von der Seite die Hydraulikarme des Räumschilds. Auf der Doppelschlange steht ein Zug mit erhöhtem Führerstand und Messingdom auf dem Viadukt. Die Fahrzeuge und Gondeln gehören zur unbeweglichen Kulisse.
 
 Auf Rails kommst du gerade über den Anfang oder mit einem Sprung; von der Seite lenken sie dich ab, schnell und quer dagegen stürzt du. Leuchtende Pfeilwände am Rand zeigen den Weg, und auch auf ihnen kannst du sliden. Dazwischen geht es neben die Piste, bis zum Rand der Welt, der dich wieder in Fahrtrichtung lenkt.
 

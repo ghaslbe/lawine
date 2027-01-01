@@ -276,9 +276,31 @@ static float3 bump(float3 n, float3 w, float h){
   return normalize(abs(det)*n-sign(det)*(dfdx(h)*r1+dfdy(h)*r2)); }
 static float ln(float d, float w){ float f=fwidth(d)+1e-5; return 1-smoothstep(w-f*.5,w+f,abs(d)); }
 static float gt(float d){ float f=fwidth(d)+1e-5; return smoothstep(-f,f,d); }
+// Motive in lokalen Koordinaten von -1 bis 1, wie Emblem in Figure.swift.
+static float riderMark(float2 p, int emblem) {
+  float x=p.x, y=p.y;
+  if(emblem==0) {
+    float ridge=max(.73-1.85*abs(x+.19),.38-1.7*abs(x-.39));
+    return gt(ridge-y)*gt(y+.59)*(1-.75*gt(ridge-y-.35)*gt(y+.34));
+  }
+  if(emblem==1) {
+    float upper=min(.84-y,min(y+.12,.29-abs(x-.56*y+.19)));
+    float lower=min(y+.84,min(.12-y,.29-abs(x-.56*y-.19)));
+    return gt(max(upper,lower));
+  }
+  if(emblem==2) {
+    float2 q=abs(p);
+    float crossArm=max(q.x,q.y)+3.6*min(q.x,q.y);
+    float diagonal=max(q.x,q.y)+2.4*abs(q.x-q.y);
+    return gt(max(.9-crossArm,.56-diagonal));
+  }
+  float tree=max(min(.83-y-1.85*abs(x),y-.12),min(.48-y-1.6*abs(x),y+.22));
+  tree=max(tree,min(.15-y-1.36*abs(x),y+.56));
+  return gt(max(tree,min(.10-abs(x),.31-abs(y+.48))));
+}
 fragment float4 figF(FO in [[stage_in]], constant Uniforms& u [[buffer(1)]], depth2d<float> sm [[texture(0)]]){
   float3 V=normalize(u.cam.xyz-in.w), n=normalize(in.n); if(dot(n,V)<-.15) n=-n;
-  int m=int(in.mat+.5); float3 c=in.c.rgb, c2=in.c2.rgb; float U=in.uv.x, v=in.uv.y;
+  int code=int(in.mat+.5), m=code & 15, emblem=code >> 4; float3 c=in.c.rgb, c2=in.c2.rgb; float U=in.uv.x, v=in.uv.y;
   float gloss=20, spec=.10, sheen=.6, wrap=.2; float h=0; float dist=length(u.cam.xyz-in.w);
   float fu=min(U,1-U), nr=1-smoothstep(5.0,13.0,dist);
   float3 dark=float3(.022,.024,.03);
@@ -287,12 +309,21 @@ fragment float4 figF(FO in [[stage_in]], constant Uniforms& u [[buffer(1)]], dep
     float a=gt(yoke), b=gt(yoke+.030)*(1-a);
     c=mix(c,c2,a); c=mix(c,dark,b);
     c=mix(c,dark,ln(v-.022,.022));
-    float back=abs(U-.5); float chev=ln(v-.43-back*1.1,.020)*step(back,.085); c=mix(c,c2,chev);
+    float2 patch=float2((U-.5)*8.6,(v-.355)*5.2);
+    float radius=length(patch);
+    c=mix(c,dark,gt(1.02-radius)*.88);
+    c=mix(c,c2,max(ln(radius-.93,.036),riderMark(patch,emblem)));
+    // Kontrastnähte an der Schulter und am Bund.
+    c=mix(c,c2,.8*ln(yoke+.049,.006)*nr);
+    c=mix(c,dark,.65*ln(v-.072,.006)*nr);
     float zip=ln(fu,.0075)*(1-gt(v-.96)); c=mix(c,dark,zip); c=mix(c,float3(.6),ln(fu,.0018)*step(.5,fract(v*70))*nr);
     float pk=ln(fu-.115-(v-.27)*.25,.004)*step(.19,v)*step(v,.34); c=mix(c,dark,pk);
     h=(vn(float2(U*26,v*22))*.004+vn(float2(U*60,v*50))*.0015)*nr; spec=.30; gloss=26;
   } else if(m==6){                            // Ärmel
     float a=gt(v-.20)*(1-gt(v-.33)), b=ln(v-.355,.012); c=mix(c,c2,a); c=mix(c,dark,b); c=mix(c,dark,gt(v-.945));
+    float cuff=ln(v-.86,.016)+ln(v-.905,.008);
+    c=mix(c,c2,saturate(cuff));
+    c=mix(c,dark,.35*gt(v-.42)*gt(.62-v)*gt(.22-fu));
     h=(vn(float2(U*14,v*24))*.0035+vn(float2(U*30,v*60))*.0012)*nr; spec=.30; gloss=26;
   } else if(m==7){                            // Hose
     c=mix(c,c2,ln(fu,.022)); c=mix(c,dark,ln(fu-.032,.004)*.8);
@@ -302,15 +333,28 @@ fragment float4 figF(FO in [[stage_in]], constant Uniforms& u [[buffer(1)]], dep
     float st=step(.36,fract(v*3.2+.22)); c=mix(c2,c,st);
     float2 k=float2(U*44,v*26); k.y+=abs(fract(k.x)-.5)*.9; float kn=(1-abs(fract(k.x)*2-1))*.6+(1-abs(fract(k.y)*2-1))*.4;
     float vis=1-smoothstep(.35,1.0,max(fwidth(U*44),fwidth(v*26))); c*=mix(.86,.62+.5*kn,vis); h=kn*.0035*vis; spec=.02; sheen=1.1; wrap=.35;
+  } else if(m==15){                           // Wangen unter der Skibrille
+    float2 cheek=float2((abs(U-.5)-.108)*18,(v-.36)*13);
+    c=mix(c,c*float3(1.14,.63,.64),.65*exp(-dot(cheek,cheek)));
+    spec=.1; gloss=18; wrap=.4; sheen=.35;
   } else if(m==9){ spec=.10; gloss=18; wrap=.4; c+=float3(.05,.0,.0)*(1-abs(dot(n,V))); sheen=.35; }
   else if(m==10){ spec=.55; gloss=60; sheen=.5; }
   else if(m==12){                             // Board-Design
     float z=v*2-1, x=U*2-1; float p=fract(abs(z)*2.6-abs(x)*.32); float3 b2=c*.25;
     c=mix(c,b2,gt(abs(z)-.36)*(1-gt(abs(z)-.80))); c=mix(c,c2,gt(p-.70)*gt(abs(z)-.30)); 
     c=mix(c,c2,ln(abs(x)-.86,.03)); c=mix(c,c2*.9,ln(x-z*2.2,.12)*step(abs(z),.22)); spec=.8; gloss=90; sheen=.6;
+    float2 tip=float2(x*1.25,(abs(z)-.685)*6.8);
+    c=mix(c,dark,gt(1-length(tip))*.9);
+    c=mix(c,c2,riderMark(tip,emblem));
     c=mix(c,float3(.85,.9,.97),smoothstep(.62,.78,fbm(in.uv*float2(5,17)))*.55); }
   else if(m==13){ float s=vn(float2(U*70,v*7)); c*=.65+.6*s; h=s*.002*nr; spec=.12; gloss=14; sheen=.9; wrap=.35; }
-  else if(m==14){ c=mix(c,c2,gt(sin(v*24+U*5)-.2)); spec=.7; gloss=90; }
+  else if(m==14){
+    float2 badge=float2((U-.5)*2.3,(v-.5)*12);
+    c=mix(c,c2,gt(sin(v*24+U*5)-.2));
+    c=mix(c,dark,gt(1-length(badge)));
+    c=mix(c,c2,riderMark(badge,emblem));
+    spec=.7; gloss=90;
+  }
   else { c*=.92+.16*vn(in.w.xy*0+float2(U*30,v*30)); h=vn(float2(U*22,v*18))*.0015*nr; }
   if(h!=0) n=bump(n,in.w,h);
   float sh=shadow(in.sh,n,sm,u), ao=in.c2.a, nl=dot(n,u.sunDir.xyz);

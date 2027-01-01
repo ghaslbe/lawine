@@ -6,15 +6,18 @@ struct FV { var p: V4; var n: V4; var c: V4; var c2: V4 }
 struct FigMesh { var v: [FV] = []; var i: [UInt32] = [] }
 
 /// Stoffcodes für den Figuren-Shader
-enum Cloth: Float { case plain = 1, torso = 5, sleeve = 6, pants = 7, knit = 8, skin = 9, plastic = 10, lens = 11, board = 12, hair = 13, base = 14 }
+enum Cloth: Float { case plain = 1, torso = 5, sleeve = 6, pants = 7, knit = 8, skin = 9, plastic = 10, lens = 11, board = 12, hair = 13, base = 14, face = 15 }
 
 /// Baut glatte Flächen aus Ringen und hängt sie an das Figuren-Netz an.
 struct Loft {
     var root: V3, rot: Quat, detail: Float
+    var emblem: Emblem = .peaks
     func n(_ k: Int) -> Int { max(4, Int(Float(k) * detail)) }
 
     func surface(_ m: inout FigMesh, _ nr: Int, _ ns: Int, closed: Bool = true, _ mat: Cloth, _ c: V3, _ c2: V3,
                  v0: Float = 0, v1: Float = 1, ao: (Float) -> Float = { _ in 1 }, _ P: (Float, Float) -> V3) {
+        // Untere vier Bits für Cloth, darüber das Motiv für figF.
+        let material = mat.rawValue + Float(emblem.rawValue * 16)
         let base = UInt32(m.v.count), w = ns + 1
         var g = [V3](repeating: V3(), count: (nr + 1) * w)
         for j in 0...nr { for i in 0...ns { g[j * w + i] = P(Float(j) / Float(nr), Float(i) / Float(ns)) } }
@@ -30,7 +33,7 @@ struct Loft {
         let sg: Float = (closed ? s : simd_dot(nor(mid, ns / 2), g[mid * w + ns / 2] - cen)) < 0 ? -1 : 1
         for j in 0...nr { let t = Float(j) / Float(nr), o = ao(t); for i in 0...ns {
             let p = root + rot.act(g[j * w + i]), n = rot.act(nor(j, i) * sg)
-            m.v.append(FV(p: V4(p, Float(i) / Float(ns)), n: V4(n, lerp(v0, v1, t)), c: V4(c, mat.rawValue), c2: V4(c2, o)))
+            m.v.append(FV(p: V4(p, Float(i) / Float(ns)), n: V4(n, lerp(v0, v1, t)), c: V4(c, material), c2: V4(c2, o)))
         } }
         for j in 0..<nr { for i in 0..<ns {
             let a = base + UInt32(j * w + i), b = a + UInt32(w); m.i += [a, a + 1, b, a + 1, b + 1, b]

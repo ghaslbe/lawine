@@ -2,18 +2,20 @@ import simd
 import Foundation
 
 enum Headgear { case beanie, helmet }
+enum Emblem: Int { case peaks, bolt, star, fir }
 struct Outfit {
+    let emblem: Emblem
     var name: String; var coat: V3; var accent: V3; var pants: V3; var hat: V3; var board: V3; var lens: V3
     var skin: V3; var hair: V3; var puffer: Bool; var head: Headgear; var longHair = false, beard = false, scarf = false
 }
 let outfits = [
-    Outfit(name: "DU", coat: V3(0.95, 0.26, 0.03), accent: V3(0.93, 0.93, 0.90), pants: V3(0.035, 0.05, 0.11), hat: V3(0.02, 0.38, 0.44), board: V3(0.05, 0.62, 0.70),
+    Outfit(emblem: .peaks, name: "DU", coat: V3(0.95, 0.26, 0.03), accent: V3(0.93, 0.93, 0.90), pants: V3(0.035, 0.05, 0.11), hat: V3(0.02, 0.38, 0.44), board: V3(0.05, 0.62, 0.70),
            lens: V3(1.0, 0.45, 0.08), skin: V3(0.78, 0.50, 0.36), hair: V3(0.16, 0.08, 0.04), puffer: true, head: .beanie, scarf: true),
-    Outfit(name: "FLINT", coat: V3(0.05, 0.17, 0.62), accent: V3(0.95, 0.70, 0.04), pants: V3(0.24, 0.22, 0.19), hat: V3(0.045, 0.05, 0.065), board: V3(0.92, 0.62, 0.03),
+    Outfit(emblem: .bolt, name: "FLINT", coat: V3(0.05, 0.17, 0.62), accent: V3(0.95, 0.70, 0.04), pants: V3(0.24, 0.22, 0.19), hat: V3(0.045, 0.05, 0.065), board: V3(0.92, 0.62, 0.03),
            lens: V3(0.15, 0.55, 1.0), skin: V3(0.36, 0.20, 0.12), hair: V3(0.02, 0.02, 0.02), puffer: false, head: .helmet),
-    Outfit(name: "RONJA", coat: V3(0.36, 0.07, 0.50), accent: V3(0.16, 0.80, 0.52), pants: V3(0.62, 0.55, 0.43), hat: V3(0.16, 0.74, 0.48), board: V3(0.80, 0.06, 0.38),
+    Outfit(emblem: .star, name: "RONJA", coat: V3(0.36, 0.07, 0.50), accent: V3(0.16, 0.80, 0.52), pants: V3(0.62, 0.55, 0.43), hat: V3(0.16, 0.74, 0.48), board: V3(0.80, 0.06, 0.38),
            lens: V3(0.9, 0.2, 0.8), skin: V3(0.86, 0.60, 0.48), hair: V3(0.50, 0.14, 0.03), puffer: true, head: .beanie, longHair: true),
-    Outfit(name: "BRUNO", coat: V3(0.06, 0.30, 0.11), accent: V3(0.85, 0.78, 0.62), pants: V3(0.30, 0.18, 0.08), hat: V3(0.68, 0.05, 0.05), board: V3(0.85, 0.85, 0.88),
+    Outfit(emblem: .fir, name: "BRUNO", coat: V3(0.06, 0.30, 0.11), accent: V3(0.85, 0.78, 0.62), pants: V3(0.30, 0.18, 0.08), hat: V3(0.68, 0.05, 0.05), board: V3(0.85, 0.85, 0.88),
            lens: V3(0.2, 0.9, 0.55), skin: V3(0.82, 0.54, 0.42), hair: V3(0.30, 0.15, 0.05), puffer: false, head: .beanie, beard: true),
 ]
 
@@ -93,7 +95,7 @@ final class Figure {
             bp = simd_mix(bp, tp, V3(repeating: e)); bq = simd_slerp(bq, tq, e) * Quat(angle: whirl, axis: UP)
         }
         func B(_ p: V3) -> V3 { bp + bq.act(p) }
-        let F = Loft(root: root, rot: rq, detail: detail)
+        let F = Loft(root: root, rot: rq, detail: detail, emblem: o.emblem)
         // Umriss mit Taillierung, runden Enden und Aufbiegung
         func deck(_ z: Float, _ x: Float, _ y: Float) -> V3 {
             let az = abs(z), end = smooth(0.60, 0.80, az)
@@ -252,7 +254,7 @@ final class Figure {
         func H(_ p: V3) -> V3 { head + hq.act(p) }
         F.tube(m: &L.fig, { neck + (head + V3(0, -0.05, 0) - neck) * $0 }, hint: V3(1, 0, 0), rings: 3, segs: 12, .knit, o.accent * 0.8, o.hat) { _, _ in V2(0.062, 0.062) }
         // Gesicht: Blickrichtung ist lokal -z
-        F.surface(&L.fig, F.n(20), F.n(20), .skin, o.skin, o.hair) { t, u in
+        F.surface(&L.fig, F.n(20), F.n(20), .face, o.skin, o.hair) { t, u in
             let y = -0.135 + 0.27 * t, a = u * 2 * .pi, front = max(0, -cos(a))
             var w = table([(0, 0.012), (0.06, 0.046), (0.25, 0.078), (0.5, 0.093), (0.75, 0.094), (0.93, 0.055), (1, 0.008)], t)
             var dz = w * 1.13 + 0.010 * front * smooth(0.02, 0.10, t) * (1 - smooth(0.2, 0.4, t))          // Kinn
@@ -261,7 +263,12 @@ final class Figure {
             return H(V3(sin(a) * w, y, cos(a) * dz + 0.004))
         }
         F.ball(&L.fig, H(V3(0, -0.028, -0.110)), V3(0.015, 0.024, 0.021), hq, .skin, o.skin * 0.97, segs: 10)
-        F.ball(&L.fig, H(V3(0, -0.0665, -0.1115)), V3(0.024, 0.0045, 0.008), hq, .skin, o.skin * V3(0.62, 0.40, 0.42), segs: 10)
+        // Geschwungene Mundlinie folgt der Wölbung der Wangen.
+        let lip = o.skin * V3(0.42, 0.21, 0.23)
+        F.tube(m: &L.fig, { t in
+            let x = t * 2 - 1
+            return H(V3(x * 0.029, -0.064 + 0.008 * x * x, -0.103 + 0.005 * x * x))
+        }, hint: hq.act(UP), rings: 10, segs: 6, .skin, lip, lip) { _, _ in V2(0.0026, 0.003) }
         for s in [Float(-1), 1] { F.ball(&L.fig, H(V3(s * 0.093, -0.02, 0.012)), V3(0.012, 0.030, 0.020), hq, .skin, o.skin * 0.92, segs: 8) }
         if o.beard {
             F.surface(&L.fig, F.n(9), F.n(20), closed: false, .hair, o.hair, o.hair) { t, u in
@@ -310,6 +317,17 @@ final class Figure {
             band(gy - 0.012, gy + 0.018, 2 * .pi, 0.129, 0.149, .plastic, o.accent)
             for x in [Float(-0.045), 0, 0.045] { F.block(&L.fig, H(V3(x, 0.157 - abs(x) * 0.35, -0.025)), V3(0.009, 0.007, 0.045), hq, .plastic, V3(0.005, 0.005, 0.006)) }
             F.tube(m: &L.fig, { t in let a = (t - 0.5) * .pi; return H(V3(sin(a) * 0.102, -0.045 - cos(a) * 0.095, -0.028)) }, hint: V3(0, 0, 1), rings: 12, segs: 5, .plastic, black, black) { _, _ in V2(0.008, 0.003) }
+        }
+
+        // Zweifarbige Schnallen am Brillenband.
+        if detail > 0.45 {
+            let width: Float = o.head == .helmet ? 0.13 : 0.122
+            for side in [Float(-1), 1] {
+                let buckle = H(V3(side * width, gy, 0.012))
+                F.block(&L.fig, buckle, V3(0.006, 0.021, 0.024), hq, .plastic, black)
+                F.block(&L.fig, buckle + hq.act(V3(side * 0.006, 0, 0)),
+                        V3(0.002, 0.013, 0.014), hq, .plastic, o.accent)
+            }
         }
 
         // Schal bzw. Zopf (Verlet)
